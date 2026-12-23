@@ -1,10 +1,9 @@
 import { z } from "zod";
+import { currentUser } from "@/auth/request";
 import { searchRestaurants } from "@/commerce/catalogue";
-import { CITY_NAMES, findLocality } from "@/lib/cities";
+import { deliverToFromParams } from "@/commerce/deliver-to";
 
-const Query = z.object({
-  city: z.enum(CITY_NAMES as [string, ...string[]]),
-  locality: z.string().optional(),
+const Filters = z.object({
   query: z.string().max(100).optional(),
   cuisine: z.string().max(40).optional(),
   veg_only: z.stringbool().optional(),
@@ -15,13 +14,14 @@ const Query = z.object({
 });
 
 export async function GET(req: Request) {
-  const params = Object.fromEntries(new URL(req.url).searchParams);
-  const parsed = Query.safeParse(params);
+  const params = new URL(req.url).searchParams;
+  const to = deliverToFromParams(await currentUser(req), params);
+  if (!to) return Response.json({ error: "log in, or pass a city" }, { status: 400 });
+
+  const { city: _city, locality: _locality, ...rest } = Object.fromEntries(params);
+  const parsed = Filters.safeParse(rest);
   if (!parsed.success) {
     return Response.json({ error: z.prettifyError(parsed.error) }, { status: 400 });
   }
-  const { city, locality, ...filters } = parsed.data;
-  const loc = findLocality(city, locality)!;
-  const results = await searchRestaurants({ city, lat: loc.lat, lng: loc.lng }, filters);
-  return Response.json({ results });
+  return Response.json({ results: await searchRestaurants(to, parsed.data) });
 }
