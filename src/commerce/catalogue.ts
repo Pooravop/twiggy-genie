@@ -1,0 +1,143 @@
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { deliveryEtaMinutes, haversineKm } from "@/lib/geo";
+import { withinOpenHours } from "@/lib/hours";
+
+type Restaurant = typeof schema.restaurants.$inferSelect;
+type Dish = typeof schema.dishes.$inferSelect;
+
+// Where the food is going. Comes from the user's profile.
+export type DeliverTo = { city: string; lat: number; lng: number };
+
+export type SearchFilters = {
+  query?: string;
+  cuisine?: string;
+  veg_only?: boolean;
+  max_price?: number;
+  min_rating?: number;
+  max_eta_minutes?: number;
+  min_spice_level?: number;
+};
+
+// words that show up in requests but don't help match a dish
+const FILLER = new Set([
+  "a", "an", "the", "some", "something", "food", "order", "get", "me", "please",
+  "want", "i", "for", "from", "dish", "dishes", "meal",
+]);
+
+function queryWords(query: string) {
+  return query
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !FILLER.has(w))
+    .map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+}
+
+function dishMatches(dish: Dish, restaurant: Restaurant, words: string[]) {
+  const text = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+function dishPassesFilters(dish: Dish, f: SearchFilters) {
+  if (f.veg_only && dish.vegType !== "veg") return false;
+  if (f.max_price !== undefined && dish.price > f.max_price) return false;
+  if (f.min_spice_level !== undefined && dish.spiceLevel < f.min_spice_level) return false;
+  return true;
+}
+
+export function restaurantInfo(r: Restaurant, to: DeliverTo, now = new Date()) {
+  const distanceKm = haversineKm(to.lat, to.lng, r.lat, r.lng);
+  return {
+    id: r.id,
+    name: r.name,
+    cuisine: r.cuisine,
+    city: r.city,
+    rating: r.rating,
+    price_band: r.priceBand,
+    open_hours: r.openHours,
+    is_open: r.isOpen,
+    open_now: r.isOpen && withinOpenHours(r.openHours, now),
+    distance_km: Math.round(distanceKm * 10) / 10,
+  };
+}
+
+export function dishInfo(d: Dish, distanceKm: number) {
+  return {
+    id: d.id,
+    name: d.name,
+    price: d.price,
+    veg_type: d.vegType,
+    jain_friendly: d.jainFriendly,
+    spice_level: d.spiceLevel,
+    allergens: d.allergens,
+    rating: d.rating,
+    prep_minutes: d.prepMinutes,
+    delivery_eta_minutes: deliveryEtaMinutes(d.prepMinutes, distanceKm),
+  };
+}
+
+export async function searchRestaurants(to: DeliverTo, f: SearchFilters) {
+  const rows = await db
+    .select()
+    .from(schema.dishes)
+    .innerJoin(schema.restaurants, eq(schema.dishes.restaurantId, schema.restaurants.id))
+    .where(eq(schema.restaurants.city, to.city));
+
+  const words = f.query ? queryWords(f.query) : [];
+  const byRestaurant = new Map<string, { r: Restaurant; dishes: Dish[] }>();
+
+  for (const { dishes: d, restaurants: r } of rows) {
+    if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
+    if (f.min_rating !== undefined && r.rating < f.min_rating) continue;
+    if (!dishPassesFilters(d, f)) continue;
+    if (words.length && !dishMatches(d, r, words)) continue;
+
+    const entry = byRestaurant.get(r.id) ?? { r, dishes: [] };
+    entry.dishes.push(d);
+    byRestaurant.set(r.id, entry);
+  }
+
+  const results = [];
+  for (const { r, dishes } of byRestaurant.values()) {
+    const info = restaurantInfo(r, to);
+    const matching = dishes
+      .map((d) => dishInfo(d, info.distance_km))
+      .filter((d) => f.max_eta_minutes === undefined || d.delivery_eta_minutes <= f.max_eta_minutes)
+      .sort((a, b) => b.rating - a.rating);
+    if (!matching.length) continue;
+
+    const etas = matching.map((d) => d.delivery_eta_minutes);
+    results.push({
+      ...info,
+      fastest_eta_minutes: Math.min(...etas),
+      matching_dish_count: matching.length,
+      // a few dishes up front so the agent often doesn't need get_menu
+      top_dishes: matching.slice(0, 3),
+    });
+  }
+
+  // open places first, then by rating
+  results.sort((a, b) => Number(b.is_open) - Number(a.is_open) || b.rating - a.rating);
+  return results;
+}
+
+export async function getMenu(restaurantId: string, to: DeliverTo) {
+  const [r] = await db
+    .select()
+    .from(schema.restaurants)
+    .where(eq(schema.restaurants.id, restaurantId));
+  if (!r) return null;
+
+  const dishes = await db
+    .select()
+    .from(schema.dishes)
+    .where(eq(schema.dishes.restaurantId, restaurantId))
+    .orderBy(schema.dishes.id);
+
+  const info = restaurantInfo(r, to);
+  return {
+    restaurant: { ...info, description: r.description },
+    dishes: dishes.map((d) => dishInfo(d, info.distance_km)),
+  };
+}
