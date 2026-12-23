@@ -17,6 +17,9 @@ function createDb() {
     const client = postgres(url, { prepare: false, max: 5 });
     return { kind: "postgres" as const, db: drizzlePostgres(client, { schema }) };
   }
+  if (process.env.VERCEL) {
+    throw new Error("DATABASE_URL is not set. PGlite can't write to disk on Vercel.");
+  }
   const client = new PGlite(process.env.PGLITE_DIR ?? ".pglite");
   return { kind: "pglite" as const, db: drizzlePglite(client, { schema }) };
 }
