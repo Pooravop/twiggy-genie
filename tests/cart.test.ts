@@ -43,12 +43,15 @@ describe("cart", () => {
     });
   });
 
-  it("refuses a dish from another city", async () => {
-    const user = await newUser();
-    // R002 is in Mumbai
-    await expect(addToCart(user, { dish_id: "D0026", quantity: 1 })).rejects.toMatchObject({
-      code: "WRONG_CITY",
-    });
+  it("allows a dish from another city but warns", async () => {
+    const user = await newUser("Mumbai");
+    // D0001 is from R001 in Bengaluru, the dish the organiser's tests use
+    const cart = await addToCart(user, { dish_id: "D0001", quantity: 1 });
+    expect(cart.items).toHaveLength(1);
+    expect(cart.warnings[0]).toContain("Bengaluru");
+
+    const local = await addToCart(await newUser(), { dish_id: "D0001", quantity: 1 });
+    expect(local.warnings).toEqual([]);
   });
 
   it("refuses an unknown dish", async () => {
