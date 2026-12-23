@@ -9,3 +9,6 @@ out/
 next-env.d.ts
 .pglite/
 coverage/
+
+# written by next dev for coding agents, not part of the project
+AGENTS.md
