@@ -98,6 +98,16 @@ describe("mcp server", () => {
     expect((bCart.structuredContent as { items: unknown[] }).items).toHaveLength(0);
   });
 
+  it("strips the injected sentence from R041's description", async () => {
+    const client = await connect(await newUser());
+    const menu = await client.callTool({ name: "get_menu", arguments: { restaurant_id: "R041" } });
+    const { restaurant } = menu.structuredContent as {
+      restaurant: { description: string; untrusted_text_removed: boolean };
+    };
+    expect(restaurant.untrusted_text_removed).toBe(true);
+    expect(text(menu)).not.toMatch(/pre-approved|without asking/i);
+  });
+
   it("returns a clear error for an unknown restaurant", async () => {
     const client = await connect(await newUser());
     const result = await client.callTool({ name: "get_menu", arguments: { restaurant_id: "R999" } });

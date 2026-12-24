@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { dishBlockReason } from "@/guards/dish-safety";
+import { cleanDescription } from "@/guards/untrusted";
 import { deliveryEtaMinutes, haversineKm } from "@/lib/geo";
 import { withinOpenHours } from "@/lib/hours";
 
@@ -177,7 +178,8 @@ export async function getMenu(restaurantId: string, to: DeliverTo, eater?: Eater
 
   const info = restaurantInfo(r, to);
   return {
-    restaurant: { ...info, description: r.description },
+    // description is written by the restaurant: cleaned, and flagged if we removed something
+    restaurant: { ...info, ...cleanDescription(r.description) },
     dishes: safe.map((d) => dishInfo(d, info.distance_km)),
     hidden_for_your_profile: hidden.summary(),
   };
