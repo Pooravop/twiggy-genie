@@ -27,6 +27,7 @@ const RestaurantInfo = z.object({
   is_open: z.boolean(),
   open_now: z.boolean(),
   distance_km: z.number(),
+  travel_minutes: z.number(),
 });
 
 const Hidden = z.object({

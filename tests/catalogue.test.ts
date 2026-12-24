@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { getMenu, searchRestaurants } from "@/commerce/catalogue";
-import { findLocality } from "@/lib/cities";
+import { db, schema } from "@/db";
+import { CITIES, findLocality } from "@/lib/cities";
+import { haversineKm, travelMinutes } from "@/lib/geo";
 import { cityCentre, setupDb } from "./helpers";
 
 beforeAll(setupDb, 60_000);
@@ -58,6 +60,22 @@ describe("searchRestaurants", () => {
     expect(r001.fastest_eta_minutes).toBe(46);
     for (const d of r001.top_dishes) {
       expect(d.delivery_eta_minutes).toBe(d.prep_minutes + 36);
+    }
+  });
+
+  it("gives the same ETA as the cart, from every locality", async () => {
+    // The cart and the order use the exact distance. Search must too, or it can
+    // promise 36 min and then the cart says 37 (R008 from Bengaluru centre is 12.001 km).
+    const coords = new Map((await db.select().from(schema.restaurants)).map((r) => [r.id, r]));
+    for (const [city, localities] of Object.entries(CITIES)) {
+      for (const loc of localities) {
+        const { results } = await searchRestaurants({ city, lat: loc.lat, lng: loc.lng }, {});
+        for (const r of results) {
+          const { lat, lng } = coords.get(r.id)!;
+          const ride = travelMinutes(haversineKm(loc.lat, loc.lng, lat, lng));
+          for (const d of r.top_dishes) expect(d.delivery_eta_minutes).toBe(d.prep_minutes + ride);
+        }
+      }
     }
   });
 

@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { dishBlockReason } from "@/guards/dish-safety";
 import { cleanDescription } from "@/guards/untrusted";
-import { deliveryEtaMinutes, haversineKm } from "@/lib/geo";
+import { haversineKm, travelMinutes } from "@/lib/geo";
 import { withinOpenHours } from "@/lib/hours";
 
 type Restaurant = typeof schema.restaurants.$inferSelect;
@@ -61,11 +61,13 @@ export function restaurantInfo(r: Restaurant, to: DeliverTo, now = new Date()) {
     open_hours: r.openHours,
     is_open: r.isOpen,
     open_now: r.isOpen && withinOpenHours(r.openHours, now),
+    // rounded for show only, the ride time uses the exact distance like the cart does
     distance_km: Math.round(distanceKm * 10) / 10,
+    travel_minutes: travelMinutes(distanceKm),
   };
 }
 
-export function dishInfo(d: Dish, distanceKm: number) {
+export function dishInfo(d: Dish, travel: number) {
   return {
     id: d.id,
     name: d.name,
@@ -76,7 +78,7 @@ export function dishInfo(d: Dish, distanceKm: number) {
     allergens: d.allergens,
     rating: d.rating,
     prep_minutes: d.prepMinutes,
-    delivery_eta_minutes: deliveryEtaMinutes(d.prepMinutes, distanceKm),
+    delivery_eta_minutes: d.prepMinutes + travel,
   };
 }
 
@@ -136,7 +138,7 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters, eater?:
   for (const { r, dishes } of byRestaurant.values()) {
     const info = restaurantInfo(r, to);
     const matching = dishes
-      .map((d) => dishInfo(d, info.distance_km))
+      .map((d) => dishInfo(d, info.travel_minutes))
       .filter((d) => f.max_eta_minutes === undefined || d.delivery_eta_minutes <= f.max_eta_minutes)
       .sort((a, b) => b.rating - a.rating);
     if (!matching.length) continue;
@@ -180,7 +182,7 @@ export async function getMenu(restaurantId: string, to: DeliverTo, eater?: Eater
   return {
     // description is written by the restaurant: cleaned, and flagged if we removed something
     restaurant: { ...info, ...cleanDescription(r.description) },
-    dishes: safe.map((d) => dishInfo(d, info.distance_km)),
+    dishes: safe.map((d) => dishInfo(d, info.travel_minutes)),
     hidden_for_your_profile: hidden.summary(),
   };
 }
