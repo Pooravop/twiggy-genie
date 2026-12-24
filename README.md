@@ -4,7 +4,9 @@ Order food from any AI assistant over MCP, or from Twiggy's own chat.
 
 Built for India AI Open Round 2 (AI Engineer, Build track).
 
-Work in progress. Setup steps, the live link and the feature status will be filled in as they land.
+Live: https://twiggy-genie-poorav.vercel.app (MCP endpoint: https://twiggy-genie-poorav.vercel.app/mcp)
+
+Work in progress. The feature status table will be filled in as things land.
 
 ## Pieces
 
@@ -35,6 +37,8 @@ npm test
 The live app runs on Vercel with a Neon Postgres database. On Vercel the `vercel-build` script runs migrations and seeds the catalogue before `next build`, so a fresh database gets filled on the first deploy. Set `DATABASE_URL` in the Vercel project settings.
 
 Functions run in Singapore (`vercel.json`), next to the Neon database in `ap-southeast-1`. Neither has an India region on the free tier, and keeping them together matters more since every tool call does a few queries.
+
+Vercel functions don't sleep, so there is no keep-alive ping. Neon's free compute does pause after 5 idle minutes, and the first query after that takes about a second longer. `GET /api/health` runs `select 1` so it shows whether the database is reachable.
 
 ## Getting a test token and connecting over MCP
 
