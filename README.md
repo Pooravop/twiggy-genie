@@ -34,6 +34,46 @@ npm test
 
 The live app runs on Vercel with a Neon Postgres database. On Vercel the `vercel-build` script runs migrations and seeds the catalogue before `next build`, so a fresh database gets filled on the first deploy. Set `DATABASE_URL` in the Vercel project settings.
 
+## Getting a test token and connecting over MCP
+
+`POST /api/eval/token` creates a fresh user with the profile you send and returns a bearer token for `/mcp`:
+
+```
+curl -X POST <base url>/api/eval/token \
+  -H "content-type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+# {"token": "tg_..."}
+```
+
+- `diet`: `veg`, `jain`, `eggetarian` or `nonveg`. Common spellings like `Non-Veg` or `vegetarian` are mapped.
+- `allergens`: any of `dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `egg`, `shellfish`. Spellings like `peanuts` or `milk` are mapped.
+- `city`: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune. The user's address is set to that city's centre.
+- `budget`: optional, defaults to 500.
+
+The token lasts 60 days. Send it as `Authorization: Bearer <token>` to `<base url>/mcp` (Streamable HTTP, stateless). Without a valid token `/mcp` answers 401.
+
+MCP Inspector, CLI mode:
+
+```
+npx @modelcontextprotocol/inspector --cli <base url>/mcp --transport http \
+  --header "Authorization: Bearer <token>" --method tools/list
+```
+
+Or run `npx tsx scripts/mcp-smoke.ts <base url>`, which gets a token and walks through all 8 tools.
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Restaurants in the user's city with matching dishes and ETA. Filters: query, cuisine, veg_only, max_price, min_rating, max_eta_minutes, min_spice_level |
+| `get_menu` | All dishes of one restaurant with price, diet, allergens and ETA |
+| `add_to_cart` | Add a dish, or set its quantity with `mode: "set"` (0 removes it). One restaurant per cart |
+| `view_cart` | Current cart, item total and ETA |
+| `preview_order` | Prices the cart and returns a `confirmation_id` that is valid for 5 minutes |
+| `place_order` | Needs that `confirmation_id`. Totals above Rs 2000 also need `confirm_high_total: true` |
+| `track_order` | Status of an order, or the latest one |
+| `cancel_order` | Cancel before the kitchen starts cooking |
+
 ## Delivery ETA
 
 ETA = dish `prep_minutes` + travel time. Travel time is the straight line (haversine) distance from the restaurant to the user's address at a fixed rider speed of 20 km/h, rounded up to the next minute. For a cart the slowest dish sets the prep time.
