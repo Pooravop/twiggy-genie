@@ -64,7 +64,12 @@ export const CartOutput = z.object({
   restaurant: CartRestaurant.nullable(),
   warnings: z.array(z.string()),
   items: z.array(
-    CartLine.extend({ veg_type: z.string(), allergens: z.array(z.string()), prep_minutes: z.number() }),
+    CartLine.extend({
+      veg_type: z.string(),
+      jain_friendly: z.boolean(),
+      allergens: z.array(z.string()),
+      prep_minutes: z.number(),
+    }),
   ),
   item_total: z.number(),
   delivery_eta_minutes: z.number().nullable(),

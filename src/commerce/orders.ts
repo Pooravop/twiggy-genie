@@ -3,7 +3,8 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import type { User } from "@/auth/users";
 import { db, schema } from "@/db";
 import { canCancel, expectedDeliveryAt, orderStatus } from "@/sim/lifecycle";
-import { cartHash, getCart } from "./cart";
+import { dishBlockReason } from "@/guards/dish-safety";
+import { type Cart, cartHash, getCart } from "./cart";
 import { CommerceError } from "./errors";
 
 export const CONFIRMATION_TTL_MINUTES = 5;
@@ -12,12 +13,31 @@ export const HIGH_TOTAL_LIMIT = 2000;
 
 type Order = typeof schema.orders.$inferSelect;
 
+// Checked again at preview and at place, not only in add_to_cart: the profile
+// can change after something was added, and this is the last gate before money.
+function assertCartSafe(user: User, cart: Cart) {
+  const unsafe = cart.items
+    .map((i) => {
+      const facts = { vegType: i.veg_type, jainFriendly: i.jain_friendly, allergens: i.allergens };
+      const reason = dishBlockReason(facts, user);
+      return reason ? `${i.name} (${i.dish_id}): ${reason}` : null;
+    })
+    .filter(Boolean);
+  if (unsafe.length) {
+    throw new CommerceError(
+      "UNSAFE_ITEMS_IN_CART",
+      `These don't fit the user's diet or allergies: ${unsafe.join("; ")}. Remove them with add_to_cart mode "set" quantity 0.`,
+    );
+  }
+}
+
 export async function previewOrder(user: User) {
   const cart = await getCart(user);
   if (!cart.restaurant) throw new CommerceError("CART_EMPTY", "The cart is empty.");
   if (!cart.restaurant.is_open) {
     throw new CommerceError("RESTAURANT_CLOSED", `${cart.restaurant.name} is closed right now.`);
   }
+  assertCartSafe(user, cart);
 
   const total = cart.item_total;
   const id = `conf_${randomBytes(12).toString("base64url")}`;
@@ -92,6 +112,7 @@ export async function placeOrder(user: User, input: PlaceInput) {
   if (!cart.restaurant.is_open) {
     throw new CommerceError("RESTAURANT_CLOSED", `${cart.restaurant.name} is closed right now.`);
   }
+  assertCartSafe(user, cart);
   if (conf.total > HIGH_TOTAL_LIMIT && input.confirm_high_total !== true) {
     throw new CommerceError(
       "HIGH_TOTAL_NEEDS_SECOND_YES",

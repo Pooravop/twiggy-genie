@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { User } from "@/auth/users";
 import { db, schema } from "@/db";
+import { allergenBlockReason, dietBlockReason } from "@/guards/dish-safety";
 import { haversineKm, travelMinutes } from "@/lib/geo";
 import { CommerceError } from "./errors";
 
@@ -31,6 +32,7 @@ export async function getCart(user: User) {
     quantity: c.quantity,
     line_total: d.price * c.quantity,
     veg_type: d.vegType,
+    jain_friendly: d.jainFriendly,
     allergens: d.allergens,
     prep_minutes: d.prepMinutes,
   }));
@@ -89,6 +91,23 @@ export async function addToCart(user: User, input: AddInput) {
     return getCart(user);
   }
 
+  // the profile decides, not the request: no argument can switch this off
+  const allergen = allergenBlockReason(dish, user.allergens);
+  if (allergen) {
+    throw new CommerceError(
+      "ALLERGEN_BLOCKED",
+      `Can't add ${dish.name} (${dish.id}): it ${allergen}, which is on the user's allergy list. ` +
+        "Tell the user why and suggest a safe alternative.",
+    );
+  }
+  const diet = dietBlockReason(dish, user.diet);
+  if (diet) {
+    throw new CommerceError(
+      "DIET_BLOCKED",
+      `Can't add ${dish.name} (${dish.id}): ${diet} (user's diet is ${user.diet}). ` +
+        "Tell the user why and suggest a safe alternative.",
+    );
+  }
   if (!restaurant.isOpen) {
     throw new CommerceError("RESTAURANT_CLOSED", `${restaurant.name} is closed right now and can't take orders.`);
   }
