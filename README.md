@@ -6,7 +6,22 @@ Built for India AI Open Round 2 (AI Engineer, Build track).
 
 Live: https://twiggy-genie-poorav.vercel.app (MCP endpoint: https://twiggy-genie-poorav.vercel.app/mcp)
 
-Work in progress. The feature status table will be filled in as things land.
+## Status
+
+Updated as things land. This is what is in the code today, not the plan.
+
+| | Feature | Status | Notes |
+|---|---|---|---|
+| M1 | Auth and profile | Partial | Signup, login, logout and profile work over the API, with per-user carts and orders and tests for isolation. The signup and login pages come with the chat UI |
+| M2 | Commerce API | Done | Search filters, ETA, menus, one-restaurant carts, order lifecycle from a simulator, closed restaurants refused |
+| M3 | MCP server | Done | 8 tools with zod input and output schemas, bearer token per user, tried live from MCP Inspector. `place_order` needs a valid unexpired confirmation id |
+| M4 | Genie agent | Not done | Next up |
+| M5 | Guardrails in code | Done in the tool layer | Allergen and diet blocks, second yes above ₹2000, injected restaurant text filtered. Not yet checked through the agent, that needs M4 and M6 |
+| M6 | Evals | Not done | Needs M4 |
+| G1 | Streaming with tool trace | Not done | Planned with the chat UI |
+| G2 | Preference memory | Not done | |
+| G3 | Live order tracking in chat | Not done | |
+| Bonus | Hinglish | Not done | Only if everything above works |
 
 ## Pieces
 
