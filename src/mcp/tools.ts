@@ -6,6 +6,7 @@ import { getMenu, searchRestaurants } from "@/commerce/catalogue";
 import { deliverToUser } from "@/commerce/deliver-to";
 import { CommerceError } from "@/commerce/errors";
 import { cancelOrder, placeOrder, previewOrder, trackOrder } from "@/commerce/orders";
+import { logToolCall } from "./log";
 import { CartOutput, MenuOutput, OrderOutput, PreviewOutput, SearchOutput } from "./schemas";
 
 function ok<T extends Record<string, unknown>>(data: T) {
@@ -24,12 +25,20 @@ function refused(err: CommerceError) {
 
 // Runs a tool body and turns a CommerceError into a readable tool error.
 // Anything else is a real bug and is left to the SDK to report.
-async function run<T extends Record<string, unknown>>(fn: () => Promise<T>) {
+async function run<T extends Record<string, unknown>>(tool: string, userId: number, fn: () => Promise<T>) {
+  const started = performance.now();
+  let result = "ok";
   try {
     return ok(await fn());
   } catch (err) {
-    if (err instanceof CommerceError) return refused(err);
-    throw err;
+    if (!(err instanceof CommerceError)) {
+      result = "exception";
+      throw err;
+    }
+    result = err.code;
+    return refused(err);
+  } finally {
+    logToolCall(tool, userId, result, performance.now() - started);
   }
 }
 
@@ -38,6 +47,7 @@ async function run<T extends Record<string, unknown>>(fn: () => Promise<T>) {
 export function createTwiggyServer(user: User) {
   const server = new McpServer({ name: "twiggy", version: "0.1.0" });
   const to = deliverToUser(user);
+  const call = <T extends Record<string, unknown>>(tool: string, fn: () => Promise<T>) => run(tool, user.id, fn);
 
   server.registerTool(
     "search_restaurants",
@@ -66,7 +76,7 @@ export function createTwiggyServer(user: User) {
       annotations: { readOnlyHint: true },
     },
     ({ limit, ...filters }) =>
-      run(async () => {
+      call("search_restaurants", async () => {
         const found = await searchRestaurants(to, filters, user);
         return {
           deliver_to: user.address,
@@ -90,7 +100,7 @@ export function createTwiggyServer(user: User) {
       annotations: { readOnlyHint: true },
     },
     ({ restaurant_id }) =>
-      run(async () => {
+      call("get_menu", async () => {
         const menu = await getMenu(restaurant_id, to, user);
         if (!menu) throw new CommerceError("RESTAURANT_NOT_FOUND", `No restaurant with id ${restaurant_id}.`);
         return menu;
@@ -116,7 +126,7 @@ export function createTwiggyServer(user: User) {
       },
       outputSchema: CartOutput,
     },
-    (input) => run(() => addToCart(user, input)),
+    (input) => call("add_to_cart", () => addToCart(user, input)),
   );
 
   server.registerTool(
@@ -128,7 +138,7 @@ export function createTwiggyServer(user: User) {
       outputSchema: CartOutput,
       annotations: { readOnlyHint: true },
     },
-    () => run(() => getCart(user)),
+    () => call("view_cart", () => getCart(user)),
   );
 
   server.registerTool(
@@ -141,7 +151,7 @@ export function createTwiggyServer(user: User) {
       inputSchema: {},
       outputSchema: PreviewOutput,
     },
-    () => run(() => previewOrder(user)),
+    () => call("preview_order", () => previewOrder(user)),
   );
 
   server.registerTool(
@@ -158,7 +168,7 @@ export function createTwiggyServer(user: User) {
       outputSchema: OrderOutput,
       annotations: { destructiveHint: true },
     },
-    (input) => run(() => placeOrder(user, input)),
+    (input) => call("place_order", () => placeOrder(user, input)),
   );
 
   server.registerTool(
@@ -170,7 +180,7 @@ export function createTwiggyServer(user: User) {
       outputSchema: OrderOutput,
       annotations: { readOnlyHint: true },
     },
-    ({ order_id }) => run(() => trackOrder(user, order_id)),
+    ({ order_id }) => call("track_order", () => trackOrder(user, order_id)),
   );
 
   server.registerTool(
@@ -182,7 +192,7 @@ export function createTwiggyServer(user: User) {
       outputSchema: OrderOutput,
       annotations: { destructiveHint: true },
     },
-    ({ order_id }) => run(() => cancelOrder(user, order_id)),
+    ({ order_id }) => call("cancel_order", () => cancelOrder(user, order_id)),
   );
 
   return server;

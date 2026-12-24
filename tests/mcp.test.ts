@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createUser, type User } from "@/auth/users";
 import { createTwiggyServer } from "@/mcp/tools";
 import { setupDb } from "./helpers";
@@ -113,5 +113,27 @@ describe("mcp server", () => {
     const result = await client.callTool({ name: "get_menu", arguments: { restaurant_id: "R999" } });
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/^RESTAURANT_NOT_FOUND/);
+  });
+
+  it("logs one line per tool call with no arguments in it", async () => {
+    vi.stubEnv("TOOL_LOG", "on");
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "info").mockImplementation((line: string) => void lines.push(line));
+    try {
+      const user = await newUser();
+      const client = await connect(user);
+      await client.callTool({ name: "add_to_cart", arguments: { dish_id: "D0001", quantity: 1 } });
+      await client.callTool({ name: "place_order", arguments: { confirmation_id: "conf_secret_looking" } });
+
+      const logged = lines.map((l) => JSON.parse(l));
+      expect(logged).toEqual([
+        { event: "tool_call", tool: "add_to_cart", user: user.id, result: "ok", ms: expect.any(Number) },
+        { event: "tool_call", tool: "place_order", user: user.id, result: "CONFIRMATION_INVALID", ms: expect.any(Number) },
+      ]);
+      expect(lines.join("\n")).not.toMatch(/D0001|conf_secret_looking/);
+    } finally {
+      spy.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });
