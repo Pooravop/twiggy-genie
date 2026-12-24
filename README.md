@@ -14,6 +14,8 @@ Work in progress. The feature status table will be filled in as things land.
 - Twiggy MCP server: remote MCP over Streamable HTTP at `/mcp`, one bearer token per user.
 - Genie: a chat page that orders through the same MCP tools.
 
+How they fit together, the data model and where each guardrail lives in the code: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Running locally
 
 Needs Node 20 or newer.
