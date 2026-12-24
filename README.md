@@ -34,6 +34,8 @@ npm test
 
 The live app runs on Vercel with a Neon Postgres database. On Vercel the `vercel-build` script runs migrations and seeds the catalogue before `next build`, so a fresh database gets filled on the first deploy. Set `DATABASE_URL` in the Vercel project settings.
 
+Functions run in Singapore (`vercel.json`), next to the Neon database in `ap-southeast-1`. Neither has an India region on the free tier, and keeping them together matters more since every tool call does a few queries.
+
 ## Getting a test token and connecting over MCP
 
 `POST /api/eval/token` creates a fresh user with the profile you send and returns a bearer token for `/mcp`:
