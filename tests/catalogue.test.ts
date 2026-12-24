@@ -6,19 +6,19 @@ beforeAll(setupDb, 60_000);
 
 describe("searchRestaurants", () => {
   it("only returns restaurants in the user's city", async () => {
-    const results = await searchRestaurants(cityCentre("Pune"), {});
+    const { results } = await searchRestaurants(cityCentre("Pune"), {});
     expect(results.length).toBe(20);
     expect(results.every((r) => r.city === "Pune")).toBe(true);
   });
 
   it("filters by cuisine", async () => {
-    const results = await searchRestaurants(cityCentre("Pune"), { cuisine: "chinese" });
+    const { results } = await searchRestaurants(cityCentre("Pune"), { cuisine: "chinese" });
     expect(results.length).toBeGreaterThan(0);
     expect(results.every((r) => r.cuisine === "Chinese")).toBe(true);
   });
 
   it("applies price, veg and eta filters to every dish shown", async () => {
-    const results = await searchRestaurants(cityCentre("Bengaluru"), {
+    const { results } = await searchRestaurants(cityCentre("Bengaluru"), {
       veg_only: true,
       max_price: 300,
       max_eta_minutes: 30,
@@ -35,7 +35,7 @@ describe("searchRestaurants", () => {
   });
 
   it("matches dish names from a free text query", async () => {
-    const results = await searchRestaurants(cityCentre("Chennai"), { query: "prawn curry" });
+    const { results } = await searchRestaurants(cityCentre("Chennai"), { query: "prawn curry" });
     expect(results.length).toBeGreaterThan(0);
     for (const r of results) {
       expect(r.top_dishes.every((d) => d.name.toLowerCase().includes("prawn curry"))).toBe(true);
@@ -43,7 +43,7 @@ describe("searchRestaurants", () => {
   });
 
   it("puts closed restaurants after open ones", async () => {
-    const results = await searchRestaurants(cityCentre("Bengaluru"), {});
+    const { results } = await searchRestaurants(cityCentre("Bengaluru"), {});
     const firstClosed = results.findIndex((r) => !r.is_open);
     expect(firstClosed).toBeGreaterThan(-1);
     expect(results.slice(firstClosed).every((r) => !r.is_open)).toBe(true);

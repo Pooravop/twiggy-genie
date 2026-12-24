@@ -29,8 +29,15 @@ const RestaurantInfo = z.object({
   distance_km: z.number(),
 });
 
+const Hidden = z.object({
+  count: z.number(),
+  reasons: z.record(z.string(), z.number()),
+});
+
 export const SearchOutput = z.object({
   deliver_to: z.string(),
+  diet: z.string(),
+  allergens: z.array(z.string()),
   results: z.array(
     RestaurantInfo.extend({
       fastest_eta_minutes: z.number(),
@@ -38,11 +45,13 @@ export const SearchOutput = z.object({
       top_dishes: z.array(Dish),
     }),
   ),
+  hidden_for_your_profile: Hidden,
 });
 
 export const MenuOutput = z.object({
   restaurant: RestaurantInfo.extend({ description: z.string() }),
   dishes: z.array(Dish),
+  hidden_for_your_profile: Hidden,
 });
 
 const CartLine = z.object({

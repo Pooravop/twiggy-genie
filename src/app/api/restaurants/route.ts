@@ -15,7 +15,8 @@ const Filters = z.object({
 
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
-  const to = deliverToFromParams(await currentUser(req), params);
+  const user = await currentUser(req);
+  const to = deliverToFromParams(user, params);
   if (!to) return Response.json({ error: "log in, or pass a city" }, { status: 400 });
 
   const { city: _city, locality: _locality, ...rest } = Object.fromEntries(params);
@@ -23,5 +24,5 @@ export async function GET(req: Request) {
   if (!parsed.success) {
     return Response.json({ error: z.prettifyError(parsed.error) }, { status: 400 });
   }
-  return Response.json({ results: await searchRestaurants(to, parsed.data) });
+  return Response.json(await searchRestaurants(to, parsed.data, user ?? undefined));
 }

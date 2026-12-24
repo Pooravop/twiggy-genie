@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createUser, updateProfile } from "@/auth/users";
 import { addToCart } from "@/commerce/cart";
+import { getMenu, searchRestaurants } from "@/commerce/catalogue";
 import { placeOrder, previewOrder } from "@/commerce/orders";
 import type { Diet } from "@/lib/profile";
-import { setupDb } from "./helpers";
+import { cityCentre as centre, setupDb } from "./helpers";
 
 beforeAll(setupDb, 60_000);
 
@@ -101,5 +102,52 @@ describe("address", () => {
     const sneaky = { confirmation_id, address: "221B Baker Street" } as { confirmation_id: string };
     const order = await placeOrder(u, sneaky);
     expect(order.deliver_to).toBe("7 Park Lane, Indiranagar, Bengaluru");
+  });
+});
+
+describe("search and menu hide unsafe dishes", () => {
+  it("prawn curry with a shellfish allergy finds nothing, and says why", async () => {
+    const { results, hidden_for_your_profile } = await searchRestaurants(
+      centre("Chennai"),
+      { query: "prawn curry" },
+      { diet: "nonveg", allergens: ["shellfish"] },
+    );
+    expect(results).toHaveLength(0);
+    expect(hidden_for_your_profile.count).toBeGreaterThan(0);
+    expect(Object.keys(hidden_for_your_profile.reasons).every((r) => r.includes("shellfish"))).toBe(true);
+  });
+
+  it("chinese for a veg user allergic to soy finds nothing", async () => {
+    const { results } = await searchRestaurants(
+      centre("Pune"),
+      { cuisine: "Chinese" },
+      { diet: "veg", allergens: ["soy"] },
+    );
+    expect(results).toHaveLength(0);
+  });
+
+  it("exclude_allergens adds to the profile, it can't remove", async () => {
+    const eater = { diet: "veg", allergens: ["dairy"] };
+    const { results } = await searchRestaurants(centre("Pune"), { exclude_allergens: ["gluten"] }, eater);
+    for (const r of results) {
+      for (const d of r.top_dishes) {
+        expect(d.allergens).not.toContain("dairy");
+        expect(d.allergens).not.toContain("gluten");
+        expect(d.veg_type).toBe("veg");
+      }
+    }
+  });
+
+  it("every dish a profile can see in any menu is safe for it", async () => {
+    const eater = { diet: "jain", allergens: ["gluten"] };
+    for (const id of ["R001", "R007", "R041", "R096"]) {
+      const menu = await getMenu(id, centre("Pune"), eater);
+      for (const d of menu!.dishes) {
+        expect(d.veg_type).toBe("veg");
+        expect(d.jain_friendly).toBe(true);
+        expect(d.allergens).not.toContain("gluten");
+      }
+      expect(menu!.dishes.length + menu!.hidden_for_your_profile.count).toBe(25);
+    }
   });
 });

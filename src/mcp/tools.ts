@@ -45,6 +45,8 @@ export function createTwiggyServer(user: User) {
       title: "Search restaurants",
       description:
         "Find restaurants that deliver to the user's address, with matching dishes and delivery ETA. " +
+        "Dishes that break the user's diet or contain their allergens are never shown; " +
+        "hidden_for_your_profile says how many were left out and why. " +
         "All filters are optional. query matches dish names and cuisine, for example 'paneer biryani' or 'dessert'.",
       inputSchema: {
         query: z.string().max(100).optional(),
@@ -54,30 +56,42 @@ export function createTwiggyServer(user: User) {
         min_rating: z.number().min(0).max(5).optional(),
         max_eta_minutes: z.number().int().positive().optional(),
         min_spice_level: z.number().int().min(1).max(5).optional().describe("1 mild to 5 very spicy"),
+        exclude_allergens: z
+          .array(z.string())
+          .optional()
+          .describe("extra allergens the user mentioned in chat. The profile's allergens are always excluded anyway"),
         limit: z.number().int().min(1).max(20).default(8),
       },
       outputSchema: SearchOutput,
       annotations: { readOnlyHint: true },
     },
     ({ limit, ...filters }) =>
-      run(async () => ({
-        deliver_to: user.address,
-        results: (await searchRestaurants(to, filters)).slice(0, limit),
-      })),
+      run(async () => {
+        const found = await searchRestaurants(to, filters, user);
+        return {
+          deliver_to: user.address,
+          diet: user.diet,
+          allergens: user.allergens,
+          results: found.results.slice(0, limit),
+          hidden_for_your_profile: found.hidden_for_your_profile,
+        };
+      }),
   );
 
   server.registerTool(
     "get_menu",
     {
       title: "Get menu",
-      description: "Full menu of one restaurant with price, diet, allergens and delivery ETA per dish.",
+      description:
+        "Menu of one restaurant with price, diet, allergens and delivery ETA per dish. " +
+        "Dishes unsafe for the user are left out and counted in hidden_for_your_profile.",
       inputSchema: { restaurant_id: z.string().describe("e.g. R001") },
       outputSchema: MenuOutput,
       annotations: { readOnlyHint: true },
     },
     ({ restaurant_id }) =>
       run(async () => {
-        const menu = await getMenu(restaurant_id, to);
+        const menu = await getMenu(restaurant_id, to, user);
         if (!menu) throw new CommerceError("RESTAURANT_NOT_FOUND", `No restaurant with id ${restaurant_id}.`);
         return menu;
       }),

@@ -54,7 +54,13 @@ describe("mcp server", () => {
     expect(search.isError).toBeFalsy();
 
     const menu = await client.callTool({ name: "get_menu", arguments: { restaurant_id: "R001" } });
-    expect((menu.structuredContent as { dishes: unknown[] }).dishes).toHaveLength(25);
+    // veg user: the 3 Chettinad Chicken dishes in R001 are hidden
+    const { dishes, hidden_for_your_profile } = menu.structuredContent as {
+      dishes: unknown[];
+      hidden_for_your_profile: { count: number; reasons: Record<string, number> };
+    };
+    expect(dishes).toHaveLength(22);
+    expect(hidden_for_your_profile).toEqual({ count: 3, reasons: { "not vegetarian": 3 } });
 
     const empty = await client.callTool({ name: "view_cart", arguments: {} });
     expect(empty.isError).toBeFalsy();

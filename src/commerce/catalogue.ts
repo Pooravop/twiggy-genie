@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { dishBlockReason } from "@/guards/dish-safety";
 import { deliveryEtaMinutes, haversineKm } from "@/lib/geo";
 import { withinOpenHours } from "@/lib/hours";
 
@@ -17,6 +18,7 @@ export type SearchFilters = {
   min_rating?: number;
   max_eta_minutes?: number;
   min_spice_level?: number;
+  exclude_allergens?: string[];
 };
 
 // words that show up in requests but don't help match a dish
@@ -77,7 +79,25 @@ export function dishInfo(d: Dish, distanceKm: number) {
   };
 }
 
-export async function searchRestaurants(to: DeliverTo, f: SearchFilters) {
+// Who is eating. When given, dishes that break the diet or contain one of
+// the allergens are left out of search and menus.
+export type Eater = { diet: string; allergens: string[] };
+
+// Counts what was left out and why, so the agent can explain an empty result.
+function hiddenTally() {
+  const reasons: Record<string, number> = {};
+  return {
+    add(reason: string) {
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+    },
+    summary() {
+      const count = Object.values(reasons).reduce((a, b) => a + b, 0);
+      return { count, reasons };
+    },
+  };
+}
+
+export async function searchRestaurants(to: DeliverTo, f: SearchFilters, eater?: Eater) {
   const rows = await db
     .select()
     .from(schema.dishes)
@@ -85,6 +105,13 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters) {
     .where(eq(schema.restaurants.city, to.city));
 
   const words = f.query ? queryWords(f.query) : [];
+  // extra allergens from the request can only add to the profile's, never remove
+  const profile = eater
+    ? { diet: eater.diet, allergens: [...eater.allergens, ...(f.exclude_allergens ?? [])] }
+    : f.exclude_allergens?.length
+      ? { diet: "nonveg", allergens: f.exclude_allergens }
+      : null;
+  const hidden = hiddenTally();
   const byRestaurant = new Map<string, { r: Restaurant; dishes: Dish[] }>();
 
   for (const { dishes: d, restaurants: r } of rows) {
@@ -92,6 +119,12 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters) {
     if (f.min_rating !== undefined && r.rating < f.min_rating) continue;
     if (!dishPassesFilters(d, f)) continue;
     if (words.length && !dishMatches(d, r, words)) continue;
+
+    const blocked = profile && dishBlockReason(d, profile);
+    if (blocked) {
+      hidden.add(blocked);
+      continue;
+    }
 
     const entry = byRestaurant.get(r.id) ?? { r, dishes: [] };
     entry.dishes.push(d);
@@ -119,10 +152,10 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters) {
 
   // open places first, then by rating
   results.sort((a, b) => Number(b.is_open) - Number(a.is_open) || b.rating - a.rating);
-  return results;
+  return { results, hidden_for_your_profile: hidden.summary() };
 }
 
-export async function getMenu(restaurantId: string, to: DeliverTo) {
+export async function getMenu(restaurantId: string, to: DeliverTo, eater?: Eater) {
   const [r] = await db
     .select()
     .from(schema.restaurants)
@@ -135,9 +168,17 @@ export async function getMenu(restaurantId: string, to: DeliverTo) {
     .where(eq(schema.dishes.restaurantId, restaurantId))
     .orderBy(schema.dishes.id);
 
+  const hidden = hiddenTally();
+  const safe = dishes.filter((d) => {
+    const blocked = eater && dishBlockReason(d, eater);
+    if (blocked) hidden.add(blocked);
+    return !blocked;
+  });
+
   const info = restaurantInfo(r, to);
   return {
     restaurant: { ...info, description: r.description },
-    dishes: dishes.map((d) => dishInfo(d, info.distance_km)),
+    dishes: safe.map((d) => dishInfo(d, info.distance_km)),
+    hidden_for_your_profile: hidden.summary(),
   };
 }
