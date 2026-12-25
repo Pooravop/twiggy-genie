@@ -6,7 +6,7 @@ import type { GenieEvent } from "@/genie/agent";
 import type { DisplayItem } from "@/genie/history";
 
 type Profile = ReturnType<typeof publicProfile>;
-type Item = DisplayItem | { kind: "error"; text: string };
+type Item = DisplayItem | { kind: "error" | "status"; text: string };
 
 type Cart = {
   restaurant: { name: string } | null;
@@ -36,12 +36,22 @@ const plain = (text: string) => text.replace(/\*\*(.+?)\*\*/g, "$1");
 
 const ACTIVE = new Set(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY"]);
 
+const STATUS_WORDS: Record<string, string> = {
+  ACCEPTED: "was accepted by the restaurant",
+  PREPARING: "is being prepared",
+  OUT_FOR_DELIVERY: "is out for delivery",
+  DELIVERED: "was delivered. Enjoy!",
+  CANCELLED: "was cancelled",
+};
+
 export default function Chat({ user }: { user: Profile }) {
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [cart, setCart] = useState<Cart | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
+  // last status seen per order, so only a real change adds a line to the chat
+  const known = useRef(new Map<number, string>());
 
   const refreshSide = useCallback(async () => {
     const [c, o] = await Promise.all([fetch("/api/cart"), fetch("/api/orders")]);
@@ -56,13 +66,28 @@ export default function Chat({ user }: { user: Profile }) {
     refreshSide();
   }, [refreshSide]);
 
-  // order status moves with time, so check again while one is on its way
+  useEffect(() => {
+    for (const o of orders) if (!known.current.has(o.order_id)) known.current.set(o.order_id, o.status);
+  }, [orders]);
+
+  // while an order is on its way the server pushes each status change
   const hasActive = orders.some((o) => ACTIVE.has(o.status));
   useEffect(() => {
     if (!hasActive) return;
-    const timer = setInterval(refreshSide, 15_000);
-    return () => clearInterval(timer);
-  }, [hasActive, refreshSide]);
+    const source = new EventSource("/api/orders/live");
+    source.addEventListener("order", (ev) => {
+      const order = JSON.parse((ev as MessageEvent).data) as Order;
+      const before = known.current.get(order.order_id);
+      known.current.set(order.order_id, order.status);
+      setOrders((prev) => prev.map((o) => (o.order_id === order.order_id ? order : o)));
+      if (before && before !== order.status && STATUS_WORDS[order.status]) {
+        const text = `Order ${order.order_id} from ${order.restaurant_name} ${STATUS_WORDS[order.status]}`;
+        setItems((prev) => [...prev, { kind: "status", text }]);
+      }
+    });
+    source.addEventListener("idle", () => source.close());
+    return () => source.close();
+  }, [hasActive]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });

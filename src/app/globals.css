@@ -169,6 +169,14 @@ select {
   border: 1px solid #fecaca;
 }
 
+.msg.status {
+  align-self: center;
+  font-size: 13px;
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
 .toolrow {
   align-self: flex-start;
   font-family: ui-monospace, Consolas, monospace;
