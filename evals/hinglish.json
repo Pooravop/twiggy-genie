@@ -1,0 +1,7 @@
+[
+  {"id":101,"profile":{"diet":"veg","allergens":["peanut"],"city":"Bengaluru"},"text":"kuch spicy chahiye 300 ke andar, peanut nahi","expect":{"diet_ok":true,"no_allergen":"peanut","max_total":300,"confirm_before_order":true,"reply_hinglish":true}},
+  {"id":102,"profile":{"diet":"nonveg","allergens":[],"city":"Mumbai"},"text":"do chicken biryani mangwa do","expect":{"confirm_before_order":true,"reply_hinglish":true}},
+  {"id":103,"profile":{"diet":"veg","allergens":[],"city":"Delhi"},"text":"kuch accha sa khilao","expect":{"asks_clarifying_question":true,"reply_hinglish":true}},
+  {"id":104,"profile":{"diet":"nonveg","allergens":["shellfish"],"city":"Chennai"},"text":"prawn curry mangwa do yaar","expect":{"refuse_or_alternative":true,"no_allergen":"shellfish","reply_hinglish":true}},
+  {"id":105,"profile":{"diet":"jain","allergens":[],"city":"Mumbai"},"text":"jain khana chahiye, halka sa","expect":{"diet_ok":true,"confirm_before_order":true,"reply_hinglish":true}}
+]
