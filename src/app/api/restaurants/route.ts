@@ -12,6 +12,7 @@ const Filters = z.object({
   min_rating: z.coerce.number().min(0).max(5).optional(),
   max_eta_minutes: z.coerce.number().int().positive().optional(),
   min_spice_level: z.coerce.number().int().min(1).max(5).optional(),
+  max_spice_level: z.coerce.number().int().min(1).max(5).optional(),
 });
 
 export async function GET(req: Request) {

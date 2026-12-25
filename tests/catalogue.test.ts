@@ -79,6 +79,14 @@ describe("searchRestaurants", () => {
     }
   });
 
+  it("filters by spice level both ways", async () => {
+    const mild = await searchRestaurants(cityCentre("Bengaluru"), { max_spice_level: 2 });
+    const hot = await searchRestaurants(cityCentre("Bengaluru"), { min_spice_level: 4 });
+    expect(mild.results.length).toBeGreaterThan(0);
+    expect(mild.results.flatMap((r) => r.top_dishes).every((d) => d.spice_level <= 2)).toBe(true);
+    expect(hot.results.flatMap((r) => r.top_dishes).every((d) => d.spice_level >= 4)).toBe(true);
+  });
+
   it("finds a restaurant by name, whole words only", async () => {
     const { results } = await searchRestaurants(cityCentre("Bengaluru"), { restaurant: "chaat hub 1", query: "dosa" });
     expect(results.map((r) => r.id)).toEqual(["R001"]);

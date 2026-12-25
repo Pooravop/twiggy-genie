@@ -20,6 +20,7 @@ export type SearchFilters = {
   min_rating?: number;
   max_eta_minutes?: number;
   min_spice_level?: number;
+  max_spice_level?: number;
   exclude_allergens?: string[];
 };
 
@@ -54,6 +55,7 @@ function dishPassesFilters(dish: Dish, f: SearchFilters) {
   if (f.veg_only && dish.vegType !== "veg") return false;
   if (f.max_price !== undefined && dish.price > f.max_price) return false;
   if (f.min_spice_level !== undefined && dish.spiceLevel < f.min_spice_level) return false;
+  if (f.max_spice_level !== undefined && dish.spiceLevel > f.max_spice_level) return false;
   return true;
 }
 

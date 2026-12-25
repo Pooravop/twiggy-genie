@@ -68,6 +68,7 @@ export function createTwiggyServer(user: User) {
         min_rating: z.number().min(0).max(5).optional(),
         max_eta_minutes: z.number().int().positive().optional(),
         min_spice_level: z.number().int().min(1).max(5).optional().describe("1 mild to 5 very spicy"),
+        max_spice_level: z.number().int().min(1).max(5).optional().describe("for 'less spicy' requests"),
         exclude_allergens: z
           .array(z.string())
           .optional()
