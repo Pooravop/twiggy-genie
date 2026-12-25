@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { ChatMessage } from "./groq";
+import type { ChatMessage } from "./llm";
 import type { TurnFacts } from "./policy";
 
 // A stored message is a ChatMessage plus a few keys starting with "_" that

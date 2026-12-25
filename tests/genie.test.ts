@@ -3,14 +3,14 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createUser } from "@/auth/users";
 import { db, schema } from "@/db";
 import { type GenieEvent, runGenieTurn } from "@/genie/agent";
-import { LlmError, streamChat, type ToolCall } from "@/genie/groq";
+import { LlmError, streamChat, type ToolCall } from "@/genie/llm";
 import { loadHistory, toDisplay } from "@/genie/history";
 import { setupDb } from "./helpers";
 
 // The model is scripted here, so these tests check what the code enforces
 // no matter what the model tries.
-vi.mock("@/genie/groq", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/genie/groq")>()),
+vi.mock("@/genie/llm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/genie/llm")>()),
   streamChat: vi.fn(),
 }));
 const model = vi.mocked(streamChat);
@@ -22,8 +22,8 @@ let n = 0;
 function call(name: string, args: Record<string, unknown> = {}): ToolCall {
   return { id: `call_${++n}`, type: "function", function: { name, arguments: JSON.stringify(args) } };
 }
-const tools = (...toolCalls: ToolCall[]) => ({ content: "", toolCalls, usage: { prompt_tokens: 10, completion_tokens: 5 } });
-const say = (content: string) => ({ content, toolCalls: [], usage: { prompt_tokens: 10, completion_tokens: 5 } });
+const tools = (...toolCalls: ToolCall[]) => ({ content: "", toolCalls, usage: { prompt_tokens: 10, completion_tokens: 5 }, model: "test-model" });
+const say = (content: string) => ({ content, toolCalls: [], usage: { prompt_tokens: 10, completion_tokens: 5 }, model: "test-model" });
 
 async function turn(user: Awaited<ReturnType<typeof newUser>>, text: string) {
   const events: GenieEvent[] = [];

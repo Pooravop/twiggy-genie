@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { User } from "@/auth/users";
 import { createTwiggyServer } from "@/mcp/tools";
-import { type ChatMessage, LlmError, streamChat, type ToolDef, type Usage } from "./groq";
+import { type ChatMessage, LlmError, streamChat, type ToolDef, type Usage } from "./llm";
 import { factsFromHistory, loadHistory, saveMessages, type Stored, summarize, toModelMessages } from "./history";
 import { checkCall, toolsToOffer } from "./policy";
 import { systemPrompt } from "./prompt";
@@ -14,7 +14,8 @@ export type GenieEvent =
   // the text streamed since the last tool call was thrown away, the page should drop it
   | { type: "reset" }
   | { type: "tool"; name: string; args: string; status: "ok" | "error" | "blocked"; summary: string }
-  | { type: "done"; tool_calls: number; ms: number; usage: Usage }
+  // usage per model, since a turn can move to the next model mid way
+  | { type: "done"; tool_calls: number; ms: number; usage: Record<string, Usage> }
   | { type: "error"; message: string };
 
 // Genie is an MCP client of the same Twiggy server outside clients use, so it
@@ -50,7 +51,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
   const { client, defs } = await connectTools(user);
 
   const fresh: Stored[] = [{ role: "user", content: userText }];
-  const usage: Usage = { prompt_tokens: 0, completion_tokens: 0 };
+  const usage: Record<string, Usage> = {};
   let toolCalls = 0;
   let nudged = false;
 
@@ -69,8 +70,9 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
       }
       if (nudged) messages.push({ role: "system", content: "Your last reply was empty. Answer the user now." });
       const reply = await callModel(messages, defs.filter((d) => offered.has(d.function.name)), emit);
-      usage.prompt_tokens += reply.usage?.prompt_tokens ?? 0;
-      usage.completion_tokens += reply.usage?.completion_tokens ?? 0;
+      const used = (usage[reply.model] ??= { prompt_tokens: 0, completion_tokens: 0 });
+      used.prompt_tokens += reply.usage?.prompt_tokens ?? 0;
+      used.completion_tokens += reply.usage?.completion_tokens ?? 0;
 
       if (!reply.toolCalls.length) {
         // gpt-oss sometimes spends the whole reply on reasoning and says nothing
@@ -136,7 +138,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
   const ms = Date.now() - started;
   // one line per turn for the logs and the eval report, no message text
   if (process.env.TOOL_LOG !== "off") {
-    console.info(JSON.stringify({ event: "genie_turn", user: user.id, tool_calls: toolCalls, ms, ...usage }));
+    console.info(JSON.stringify({ event: "genie_turn", user: user.id, tool_calls: toolCalls, ms, usage }));
   }
   emit({ type: "done", tool_calls: toolCalls, ms, usage });
 }
