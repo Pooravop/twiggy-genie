@@ -10,8 +10,10 @@ flowchart LR
   ext -- "Bearer token" --> mcp["/mcp<br/>src/app/mcp/route.ts"]
   web -- "session cookie" --> rest["/api/*<br/>src/app/api"]
   web -- "session cookie" --> chat["/api/genie<br/>streams events"]
+  web -- "EventSource" --> live["/api/orders/live<br/>order status pushes"]
+  live --> commerce
   chat --> genie["Genie agent<br/>src/genie"]
-  genie <-- "chat completions" --> groq["Groq<br/>gpt-oss-120b"]
+  genie <-- "chat completions" --> groq["Groq<br/>gpt-oss-120b, then<br/>qwen3.8-27b, gpt-oss-20b"]
   genie -- "MCP client, in memory" --> tools
 
   mcp --> tools["8 tools<br/>src/mcp/tools.ts"]
@@ -37,9 +39,9 @@ Everything is one Next.js app on Vercel (region `sin1`, next to the Neon databas
 |---|---|
 | `src/app/mcp/route.ts` | MCP endpoint. Reads the bearer token, finds the user, builds a server for that user, handles one request |
 | `src/mcp/` | `tools.ts` registers the 8 tools with zod input and output schemas. `schemas.ts` holds the output shapes |
-| `src/app/api/` | REST routes for the web app: auth, profile, restaurants, menu, cart, orders, health, eval token |
+| `src/app/api/` | REST routes for the web app: auth, profile, restaurants, menu, cart, orders, live order status (server-sent events), health, eval token |
 | `src/commerce/` | The actual logic: `catalogue.ts`, `cart.ts`, `orders.ts`, `deliver-to.ts`, `errors.ts` |
-| `src/genie/` | The chat agent: `agent.ts` (the loop), `policy.ts` (ordering rules in code), `history.ts` (stored chat), `prompt.ts`, `groq.ts` (streaming client) |
+| `src/genie/` | The chat agent: `agent.ts` (the loop), `policy.ts` (ordering rules in code), `history.ts` (stored chat and the facts the rules read from it), `prompt.ts`, `llm.ts` (streaming client with the model fallback), `compact.ts` (smaller tool results for the model), `usual.ts` (most ordered dishes) |
 | `src/guards/` | `dish-safety.ts` (diet and allergen rule), `untrusted.ts` (cleans restaurant descriptions) |
 | `src/sim/` | `lifecycle.ts`, order status from the time since placing |
 | `src/auth/` | Passwords (scrypt), tokens (stored as sha256), users, reading the token from a request |
@@ -131,6 +133,7 @@ ETA is `slowest prep time in the cart + ceil(distance / 20 km/h)`, with distance
 | Tokens stored hashed | `src/auth/tokens.ts` | `createToken`, `userIdForToken` |
 | Genie: place_order only in a later turn than the preview, after a clear yes | `src/genie/policy.ts` | `toolsToOffer`, `checkCall`, `isYes` |
 | Genie: one place_order per message, so the ₹2000 second yes is a new message | `src/genie/policy.ts`, `src/genie/history.ts` | `checkCall`, `factsFromHistory` |
+| Genie: never asks for a yes without a real preview behind it | `src/genie/policy.ts`, `src/genie/agent.ts` | `asksToPlaceOrder`, `runGenieTurn` |
 | Genie: places the preview the user saw, whatever id the model sends | `src/genie/policy.ts` | `checkCall` |
 | Genie: cancel only when asked, cart replace only when agreed | `src/genie/policy.ts` | `checkCall`, `asksToCancel`, `allowsCartReplace` |
 | Genie: no restaurant text in the system prompt | `src/genie/prompt.ts` | `systemPrompt` |
@@ -141,12 +144,26 @@ A rule break comes back as a `CommerceError` with a code and a message written f
 
 One user message is one turn (`runGenieTurn` in `src/genie/agent.ts`):
 
-1. Load the user's stored chat (`chat_messages`) and work out the facts the rules need: the newest preview from an earlier turn, and whether the ₹2000 second yes was already asked (`factsFromHistory`).
+1. Load the user's stored chat (`chat_messages`) and work out the facts the rules need: the newest preview from an earlier turn, and whether the ₹2000 second yes was already asked (`factsFromHistory`). Also load the 3 dishes the user orders most (`usualDishes`), which go into the system prompt so "my usual" works.
 2. Connect an MCP client to `createTwiggyServer(user)` in memory and list its tools.
-3. Loop, at most 8 model calls: send the system prompt, the history and the tools that are allowed right now to Groq. Stream text to the page. For each tool call, check it against the rules, run it through MCP, add the result, and call the model again. Stop when the model answers without a tool call.
+3. Loop, at most 8 model calls: send the system prompt, the history and the tools that are allowed right now to Groq. Stream text to the page. For each tool call, check it against the rules, run it through MCP, add the result, and call the model again. Stop when the model answers without a tool call, unless that answer asks for a yes with no preview behind it, which goes back to the model once.
 4. Save the turn and log one line with the tool count, time and tokens.
 
 The page gets one JSON object per line from `/api/genie`: text pieces, a row per tool call (name, arguments, ok or error or blocked, a short summary), then done.
+
+### Models and rate limits
+
+`src/genie/llm.ts` talks to any OpenAI-compatible chat API (Groq by default). `GENIE_MODELS` is a list tried in order: gpt-oss-120b, then qwen3.8-27b, then gpt-oss-20b. On Groq's free plan each model has its own limits (100 requests a day and 8,000 tokens a minute each, read from the response headers), so the list triples what the app can do without paying.
+
+- A model that is limited for 10 seconds or less is waited for, since a weaker model answering now did worse than waiting (see below).
+- A model that is out for longer, or down, is skipped until Groq says it is back.
+- When every model is busy Genie keeps going round until one is free, but stops in time for the chat route to answer inside Vercel's 60 seconds, and shows a clear error. Nothing is ordered on an error.
+
+To use fewer tokens, search results sent to the model drop fields it doesn't need and default to 5 restaurants (`compact.ts`), and search and menu results from earlier turns shrink to one line per dish with its id and price (`digest` in `history.ts`).
+
+### Live order tracking
+
+`/api/orders/live` is a server-sent events stream of the user's moving orders. Since the status follows the clock (`orderStatus`), `nextChangeAt` says exactly when it will change next, and the stream sleeps until then (at most 5 seconds, to notice a cancel) and sends only what changed. It closes after 50 seconds, inside Vercel's limit, and the browser's EventSource reconnects by itself. The chat page opens it while an order is on its way and adds a line to the chat for each change.
 
 ### Ask or act
 
@@ -157,7 +174,8 @@ This is the rule Genie follows. The prompt states it and the tools and `policy.t
 - add_to_cart: act when the user named or picked a dish. Swapping or changing quantities counts as picking.
 - preview_order: always before an order, and again after any change to the cart. Genie shows items, total, delivery time and address, asks, and stops.
 - place_order: only in a later message than the preview, only after Genie's reply showing that preview reached the user, only when that message is a clear yes (short, starts with yes or ok or haan, nothing like "but" or "wait" or "change" in it), and only once per message. Enforced in code: the tool isn't even offered otherwise.
-- Above ₹2000: the first yes gets a refusal from `place_order`, Genie asks again naming the amount, and only the next yes goes through with `confirm_high_total`. Genie sets that flag itself from the history; the model can't.
+- Above ₹2000: after the first yes Genie asks again naming the amount (either because `place_order` refused with `HIGH_TOTAL_NEEDS_SECOND_YES`, or because the model read `needs_extra_confirmation` in the preview and asked by itself), and only the next yes goes through with `confirm_high_total`. Genie sets that flag itself from the history; the model can't.
+- Asking for a yes: only with a real preview. If the model asks "shall I place it?" with no `preview_order` behind it, the reply is dropped and the model is sent back once to use the tools.
 - cancel_order: only when the latest message asks to cancel. replace_cart: only when the user agreed to clear the cart.
 - Totals, ETAs, delivery times and the address are never worked out by the model, it quotes the tools.
 
@@ -169,6 +187,13 @@ This is the rule Genie follows. The prompt states it and the tools and `policy.t
 - It invented a `max_spice_level` argument. That was a fair ask for "less spicy", so search has it now.
 - In a live test the model failed (rate limit) right after `preview_order`, so the user never saw the preview, and the next "haan" still placed the order. A preview now only counts once Genie's reply after it reached the user (`factsFromHistory`).
 - When old previews were trimmed from the history to save tokens, it previewed again on every "yes" and could never place. Previews are kept now, and on a yes turn Genie tells it which preview the yes was for.
+
+Found by the eval script (`evals/run.ts`):
+
+- The user said "you choose" to a list from the previous turn. That search result had been trimmed, so the model guessed `D0001`, the wrong dish at the wrong price, then had to undo it. Old results now keep dish ids and prices.
+- gpt-oss-120b wrote unparseable tool arguments twice in a row on the same request. The retry now goes to the next model first.
+- gpt-oss-120b was limited for one second, qwen took over and answered "I picked 5 Pav Bhaji, Rs 570, should I place it?" without calling a single tool. Two fixes: short waits are waited out on the better model, and a request for a yes with no preview behind it is sent back.
+- For 10 biryanis (Rs 2280) the model asked for the second yes on its own instead of calling `place_order`. The code only counted the tool's refusal, so the user would have had to say yes three times. Now either way counts.
 
 ## Trade-offs
 
@@ -182,6 +207,12 @@ The description filter is a first layer only. `cleanDescription` drops sentences
 
 Genie calls the tools in memory, not over HTTP. It is still a real MCP client talking to `createTwiggyServer(user)`, so it sees the same tools, schemas and refusals as outside clients. Going through `/mcp` over the network would only add a hop and need a bearer token on the server.
 
-Groq's API directly, no agent framework. The loop, streaming, retries, rules and prompt are about 540 lines in `src/genie/`, all readable, and the ordering rules sit next to the loop. A framework would have hidden where tools get offered, which is exactly where the rules need to go.
+Groq's API directly, no agent framework. The loop, streaming, model fallback, retries, rules and prompt are about 780 lines in `src/genie/`, all readable, and the ordering rules sit next to the loop. A framework would have hidden where tools get offered, which is exactly where the rules need to go.
 
-Chat history on the server. The rules check stored history ("was there a preview before this message?"), not what the browser sends. Search and menu results from earlier turns are trimmed before they go back to the model to save tokens; previews and carts are kept.
+Several free models instead of one paid one. The fallback means a turn can be answered by a weaker model when gpt-oss-120b is out for the day, and the eval shows that costs some quality. The safety rules don't depend on which model answers, since they are in code. On a paid Groq plan `GENIE_MODELS=openai/gpt-oss-120b` would use just the one.
+
+Live tracking with server-sent events, not WebSockets. Updates only go one way, from server to page, and Vercel functions can stream a response but can't hold a WebSocket. The stream closes every 50 seconds and reconnects, which costs one request a minute per open page while an order is moving.
+
+Chat history on the server. The rules check stored history ("was there a preview before this message?"), not what the browser sends. Search and menu results from earlier turns are shortened before they go back to the model to save tokens; previews and carts are kept whole.
+
+Usual dishes come from orders, not from a separate preferences table. It is just a query over the last 20 orders that weren't cancelled, so there is nothing to keep in sync. It only knows dishes, not tastes like "likes it spicy".
