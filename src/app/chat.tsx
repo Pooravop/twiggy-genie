@@ -31,6 +31,9 @@ const SUGGESTIONS = [
   "Where is my order?",
 ];
 
+// the prompt asks for plain text, but the model still uses **bold** now and then
+const plain = (text: string) => text.replace(/\*\*(.+?)\*\*/g, "$1");
+
 const ACTIVE = new Set(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY"]);
 
 export default function Chat({ user }: { user: Profile }) {
@@ -173,7 +176,7 @@ export default function Chat({ user }: { user: Profile }) {
                 </div>
               ) : (
                 <div key={i} className={`msg ${item.kind}`}>
-                  {item.text}
+                  {item.kind === "assistant" ? plain(item.text) : item.text}
                 </div>
               ),
             )}
