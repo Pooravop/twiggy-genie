@@ -4,6 +4,7 @@ import type { User } from "@/auth/users";
 import { createTwiggyServer } from "@/mcp/tools";
 import { type ChatMessage, LlmError, streamChat, type ToolDef, type Usage } from "./llm";
 import { factsFromHistory, loadHistory, saveMessages, type Stored, summarize, toModelMessages } from "./history";
+import { compactResult, smallerSearch } from "./compact";
 import { checkCall, toolsToOffer } from "./policy";
 import { systemPrompt } from "./prompt";
 
@@ -106,8 +107,9 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
           content = `BLOCKED_BY_GENIE: ${check.reason}`;
           status = "blocked";
         } else {
-          const result = await client.callTool({ name, arguments: check.args });
-          content = (result.content as { type: string; text?: string }[]).map((c) => c.text ?? "").join("\n");
+          const result = await client.callTool({ name, arguments: smallerSearch(name, check.args) });
+          const text = (result.content as { type: string; text?: string }[]).map((c) => c.text ?? "").join("\n");
+          content = compactResult(name, text);
           status = result.isError ? "error" : "ok";
           if (name === "preview_order" && status === "ok") facts.previewedThisTurn = true;
           if (name === "place_order") facts.placedThisTurn = true;
