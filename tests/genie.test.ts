@@ -119,7 +119,7 @@ describe("genie turn", () => {
     expect(await loadHistory(user.id)).toHaveLength(0);
   });
 
-  it("retries once with a note when Groq rejects a broken tool call", async () => {
+  it("retries with a note when Groq rejects a broken tool call", async () => {
     const user = await newUser();
     model
       .mockRejectedValueOnce(new LlmError("Failed to parse tool call arguments as JSON", undefined, "tool_use_failed"))
@@ -128,6 +128,19 @@ describe("genie turn", () => {
     expect(events.map((e) => e.type)).toEqual(["reset", "done"]);
     const retryMessages = model.mock.calls[1][0].messages;
     expect(retryMessages.at(-1)).toMatchObject({ role: "system", content: expect.stringMatching(/rejected/) });
+  });
+
+  it("moves each retry to a model that has not failed, and gives up after two", async () => {
+    const user = await newUser();
+    const broken = (model: string) => new LlmError("Failed to parse tool call arguments as JSON", undefined, "tool_use_failed", model);
+    model.mockRejectedValueOnce(broken("a")).mockRejectedValueOnce(broken("b")).mockResolvedValueOnce(say("Which cuisine?"));
+    await turn(user, "hi");
+    expect(model.mock.calls.map((c) => c[0].avoid)).toEqual([[], ["a"], ["a", "b"]]);
+
+    model.mockReset();
+    model.mockRejectedValueOnce(broken("a")).mockRejectedValueOnce(broken("b")).mockRejectedValueOnce(broken("c"));
+    const events = await turn(user, "hello");
+    expect(events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringMatching(/Nothing was ordered/) });
   });
 
   it("drops text the model wrote next to a tool call, keeps the final answer", async () => {

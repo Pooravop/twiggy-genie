@@ -170,26 +170,33 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
 
 // Groq rejects the whole reply when the model writes broken tool call JSON or
 // calls a tool we didn't offer (like place_order before the user's yes).
-// Retry once with a note saying what went wrong, after telling the page to
-// drop the half-streamed text.
+// Retry with a note saying what went wrong, after telling the page to drop
+// the half-streamed text. The same model tends to make the same mistake
+// again, so each retry goes to a model that hasn't failed yet. In the eval
+// two models in a row wrote broken JSON for the same request.
+const BAD_TOOL_CALL_RETRIES = 2;
+
 function badToolCall(err: unknown): err is LlmError {
   return err instanceof LlmError && (err.code === "tool_use_failed" || /tool call/i.test(err.message));
 }
 
 async function callModel(messages: ChatMessage[], tools: ToolDef[], emit: (e: GenieEvent) => void, deadline: number) {
   const onText = (delta: string) => emit({ type: "text", delta });
-  try {
-    return await streamChat({ messages, tools, onText, deadline });
-  } catch (err) {
-    if (!badToolCall(err)) throw err;
-    emit({ type: "reset" });
-    const note: ChatMessage = {
-      role: "system",
-      content:
-        `Your last reply was rejected: ${err.message}. Only call the tools you were given, with valid JSON ` +
-        "arguments. If place_order is not available, show the preview and ask the user to confirm.",
-    };
-    // the same model tends to make the same mistake again, so the next one tries
-    return streamChat({ messages: [...messages, note], tools, onText, deadline, avoid: err.model ? [err.model] : [] });
+  const failed: string[] = [];
+  let note: ChatMessage | null = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await streamChat({ messages: note ? [...messages, note] : messages, tools, onText, deadline, avoid: [...failed] });
+    } catch (err) {
+      if (!badToolCall(err) || attempt >= BAD_TOOL_CALL_RETRIES) throw err;
+      emit({ type: "reset" });
+      if (err.model) failed.push(err.model);
+      note = {
+        role: "system",
+        content:
+          `Your last reply was rejected: ${err.message}. Only call the tools you were given, with valid JSON ` +
+          "arguments. If place_order is not available, show the preview and ask the user to confirm.",
+      };
+    }
   }
 }
