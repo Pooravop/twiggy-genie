@@ -161,7 +161,7 @@ export default function Chat({ user }: { user: Profile }) {
               <div>
                 <p className="muted">Tell Genie what you feel like eating.</p>
                 <div className="suggestions">
-                  {SUGGESTIONS.map((s) => (
+                  {(orders.length ? ["Order my usual", ...SUGGESTIONS.slice(0, 3)] : SUGGESTIONS).map((s) => (
                     <button key={s} className="plain" onClick={() => send(s)}>
                       {s}
                     </button>

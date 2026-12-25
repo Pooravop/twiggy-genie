@@ -7,6 +7,7 @@ import { factsFromHistory, loadHistory, saveMessages, type Stored, summarize, to
 import { compactResult, smallerSearch } from "./compact";
 import { checkCall, toolsToOffer } from "./policy";
 import { systemPrompt } from "./prompt";
+import { describeUsual, usualDishes } from "./usual";
 
 const MAX_STEPS = 8;
 
@@ -49,6 +50,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
   const started = Date.now();
   const history = await loadHistory(user.id);
   const facts = factsFromHistory(history, userText);
+  const usual = describeUsual(await usualDishes(user.id));
   const { client, defs } = await connectTools(user);
 
   const fresh: Stored[] = [{ role: "user", content: userText }];
@@ -60,7 +62,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
     for (let step = 0; step < MAX_STEPS; step++) {
       const offered = new Set(toolsToOffer(defs.map((d) => d.function.name), facts));
       const messages: ChatMessage[] = [
-        { role: "system", content: systemPrompt(user) },
+        { role: "system", content: systemPrompt(user, usual) },
         ...toModelMessages([...history, ...fresh]),
       ];
       if (step === 0 && offered.has("place_order")) {
