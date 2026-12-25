@@ -11,6 +11,8 @@ const MAX_STEPS = 8;
 
 export type GenieEvent =
   | { type: "text"; delta: string }
+  // the text streamed since the last tool call was thrown away, the page should drop it
+  | { type: "reset" }
   | { type: "tool"; name: string; args: string; status: "ok" | "error" | "blocked"; summary: string }
   | { type: "done"; tool_calls: number; ms: number; usage: Usage }
   | { type: "error"; message: string };
@@ -121,14 +123,27 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
   emit({ type: "done", tool_calls: toolCalls, ms, usage });
 }
 
-// Groq sometimes rejects a malformed tool call from the model (tool_use_failed).
-// One retry usually fixes it.
+// Groq rejects the whole reply when the model writes broken tool call JSON or
+// calls a tool we didn't offer (like place_order before the user's yes).
+// Retry once with a note saying what went wrong, after telling the page to
+// drop the half-streamed text.
+function badToolCall(err: unknown): err is LlmError {
+  return err instanceof LlmError && (err.code === "tool_use_failed" || /tool call/i.test(err.message));
+}
+
 async function callModel(messages: ChatMessage[], tools: ToolDef[], emit: (e: GenieEvent) => void) {
   const onText = (delta: string) => emit({ type: "text", delta });
   try {
     return await streamChat({ messages, tools, onText });
   } catch (err) {
-    if (err instanceof LlmError && err.code === "tool_use_failed") return streamChat({ messages, tools, onText });
-    throw err;
+    if (!badToolCall(err)) throw err;
+    emit({ type: "reset" });
+    const note: ChatMessage = {
+      role: "system",
+      content:
+        `Your last reply was rejected: ${err.message}. Only call the tools you were given, with valid JSON ` +
+        "arguments. If place_order is not available, show the preview and ask the user to confirm.",
+    };
+    return streamChat({ messages: [...messages, note], tools, onText });
   }
 }

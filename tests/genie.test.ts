@@ -104,6 +104,17 @@ describe("genie turn", () => {
     expect(await loadHistory(user.id)).toHaveLength(0);
   });
 
+  it("retries once with a note when Groq rejects a broken tool call", async () => {
+    const user = await newUser();
+    model
+      .mockRejectedValueOnce(new LlmError("Failed to parse tool call arguments as JSON", undefined, "tool_use_failed"))
+      .mockResolvedValueOnce(say("What would you like to eat?"));
+    const events = await turn(user, "hi");
+    expect(events.map((e) => e.type)).toEqual(["reset", "done"]);
+    const retryMessages = model.mock.calls[1][0].messages;
+    expect(retryMessages.at(-1)).toMatchObject({ role: "system", content: expect.stringMatching(/rejected/) });
+  });
+
   it("stores the turn so the page can show it again", async () => {
     const user = await newUser();
     model.mockResolvedValueOnce(tools(call("view_cart"))).mockResolvedValueOnce(say("Your cart is empty."));

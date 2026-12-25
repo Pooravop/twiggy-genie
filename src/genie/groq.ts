@@ -94,8 +94,10 @@ export async function streamChat(opts: {
 
     for (const line of lines) {
       if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
-      const chunk = JSON.parse(line.slice(6)) as Chunk & { error?: { message?: string } };
-      if (chunk.error) throw new LlmError(chunk.error.message ?? "The model stopped with an error.");
+      const chunk = JSON.parse(line.slice(6)) as Chunk & { error?: { message?: string; code?: string } };
+      if (chunk.error) {
+        throw new LlmError(chunk.error.message ?? "The model stopped with an error.", undefined, chunk.error.code);
+      }
 
       const delta = chunk.choices?.[0]?.delta;
       if (delta?.content) {

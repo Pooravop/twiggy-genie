@@ -106,6 +106,8 @@ export default function Chat({ user }: { user: Profile }) {
       const { name, args, status, summary } = e;
       setItems((prev) => [...prev, { kind: "tool", name, args, status, summary }]);
       refreshSide();
+    } else if (e.type === "reset") {
+      setItems((prev) => (prev.at(-1)?.kind === "assistant" ? prev.slice(0, -1) : prev));
     } else if (e.type === "error") {
       setItems((prev) => [...prev, { kind: "error", text: e.message }]);
     }
