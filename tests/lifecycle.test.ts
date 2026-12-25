@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { canCancel, expectedDeliveryAt, orderStatus } from "@/sim/lifecycle";
+import { canCancel, expectedDeliveryAt, nextChangeAt, orderStatus } from "@/sim/lifecycle";
 
 const placedAt = new Date("2026-12-23T12:00:00+05:30");
 const order = { placedAt, prepMinutes: 15, travelMinutes: 10, cancelledAt: null };
@@ -41,5 +41,21 @@ describe("order lifecycle", () => {
     expect(canCancel("PREPARING")).toBe(false);
     expect(canCancel("DELIVERED")).toBe(false);
     expect(canCancel("CANCELLED")).toBe(false);
+  });
+});
+
+describe("nextChangeAt", () => {
+  it("points at the next status change", () => {
+    expect(nextChangeAt(order, after(0))).toEqual(after(1));
+    expect(nextChangeAt(order, after(1.5))).toEqual(after(2));
+    expect(nextChangeAt(order, after(5))).toEqual(after(15));
+    expect(nextChangeAt(order, after(20))).toEqual(after(25));
+    // and the status really does change right then
+    expect(orderStatus(order, nextChangeAt(order, after(20))!)).toBe("DELIVERED");
+  });
+
+  it("is null once delivered or cancelled", () => {
+    expect(nextChangeAt(order, after(25))).toBeNull();
+    expect(nextChangeAt({ ...order, cancelledAt: after(1) }, after(1))).toBeNull();
   });
 });

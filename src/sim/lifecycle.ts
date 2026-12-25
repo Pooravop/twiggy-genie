@@ -46,3 +46,15 @@ export function expectedDeliveryAt(order: OrderTimes) {
 export function canCancel(status: OrderStatus) {
   return status === "PLACED" || status === "ACCEPTED";
 }
+
+// When the status will next change, or null once it can't change any more.
+// Lets the live tracking stream sleep until exactly then.
+export function nextChangeAt(order: OrderTimes, now = new Date()) {
+  if (order.cancelledAt) return null;
+  const steps = [1, 2, order.prepMinutes, order.prepMinutes + order.travelMinutes];
+  for (const minutes of steps) {
+    const at = new Date(order.placedAt.getTime() + (minutes / simSpeed()) * 60_000);
+    if (at > now) return at;
+  }
+  return null;
+}

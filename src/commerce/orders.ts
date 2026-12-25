@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { User } from "@/auth/users";
 import { db, schema } from "@/db";
-import { canCancel, expectedDeliveryAt, orderStatus } from "@/sim/lifecycle";
+import { canCancel, expectedDeliveryAt, nextChangeAt, orderStatus } from "@/sim/lifecycle";
 import { dishBlockReason } from "@/guards/dish-safety";
 import { istClock } from "@/lib/hours";
 import { type Cart, cartHash, getCart } from "./cart";
@@ -225,4 +225,17 @@ export async function listOrders(user: User, limit = 10) {
     .orderBy(desc(schema.orders.placedAt), desc(schema.orders.id))
     .limit(limit);
   return rows.map((r) => orderView(r.orders, r.restaurants.name));
+}
+
+// The user's latest orders with when each one's status changes next (null
+// once delivered or cancelled), for live tracking.
+export async function recentOrderTimes(user: User, now = new Date()) {
+  const rows = await db
+    .select()
+    .from(schema.orders)
+    .innerJoin(schema.restaurants, eq(schema.orders.restaurantId, schema.restaurants.id))
+    .where(eq(schema.orders.userId, user.id))
+    .orderBy(desc(schema.orders.placedAt), desc(schema.orders.id))
+    .limit(5);
+  return rows.map((r) => ({ view: orderView(r.orders, r.restaurants.name), nextChangeAt: nextChangeAt(r.orders, now) }));
 }
