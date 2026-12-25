@@ -43,6 +43,11 @@ function chatUrl() {
   return `${process.env.LLM_BASE_URL || "https://api.groq.com/openai/v1"}/chat/completions`;
 }
 
+// A model that frees up within this many seconds is worth waiting for:
+// in the eval, qwen took over for a 1s wait on gpt-oss-120b and made up a
+// cart and a total without calling the tools.
+const SHORT_WAIT_S = 10;
+
 function maxWaitMs() {
   return Number(process.env.LLM_MAX_WAIT_S || 20) * 1000;
 }
@@ -122,7 +127,12 @@ export async function streamChat(opts: {
   for (;;) {
     for (const model of models) {
       if ((restingUntil.get(model) ?? 0) > Date.now()) continue;
-      const res = await send(model);
+      let res = await send(model);
+      const wait = Number(res.headers.get("retry-after"));
+      if (res.status === 429 && wait > 0 && wait <= SHORT_WAIT_S && Date.now() + wait * 1000 < giveUpAt) {
+        await new Promise((r) => setTimeout(r, wait * 1000 + 200));
+        res = await send(model);
+      }
       if (res.ok && res.body) {
         try {
           return { ...(await readStream(res.body, opts.onText)), model };

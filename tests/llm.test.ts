@@ -51,12 +51,19 @@ describe("streamChat model chain", () => {
   });
 
   it("waits for a short limit when every model is resting", async () => {
-    fetchMock
-      .mockResolvedValueOnce(limited(0.01))
-      .mockResolvedValueOnce(limited(0.01))
-      .mockResolvedValueOnce(sse({ choices: [{ delta: { content: "back" } }] }));
+    // each model gets its short wait and is still limited, then both rest
+    for (let i = 0; i < 4; i++) fetchMock.mockResolvedValueOnce(limited(0.01));
+    fetchMock.mockResolvedValueOnce(sse({ choices: [{ delta: { content: "back" } }] }));
     const reply = await ask();
     expect(reply).toMatchObject({ content: "back", model: "big" });
+    expect(sentModels()).toEqual(["big", "big", "small", "small", "big"]);
+  });
+
+  it("waits a moment for the first model instead of moving on", async () => {
+    fetchMock.mockResolvedValueOnce(limited(0.05)).mockResolvedValueOnce(sse({ choices: [{ delta: { content: "hi" } }] }));
+    const reply = await ask();
+    expect(reply.model).toBe("big");
+    expect(sentModels()).toEqual(["big", "big"]);
   });
 
   it("gives up with a 429 when every model is out for long", async () => {
