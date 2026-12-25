@@ -11,6 +11,12 @@ import { describeUsual, usualDishes } from "./usual";
 
 const MAX_STEPS = 8;
 
+// The chat route may run for 60s on Vercel. Waiting for rate limits stops
+// in time to still answer.
+function turnDeadline(started: number) {
+  return started + Number(process.env.GENIE_TURN_LIMIT_S || 50) * 1000;
+}
+
 export type GenieEvent =
   | { type: "text"; delta: string }
   // the text streamed since the last tool call was thrown away, the page should drop it
@@ -72,7 +78,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
         });
       }
       if (nudged) messages.push({ role: "system", content: "Your last reply was empty. Answer the user now." });
-      const reply = await callModel(messages, defs.filter((d) => offered.has(d.function.name)), emit);
+      const reply = await callModel(messages, defs.filter((d) => offered.has(d.function.name)), emit, turnDeadline(started));
       const used = (usage[reply.model] ??= { prompt_tokens: 0, completion_tokens: 0 });
       used.prompt_tokens += reply.usage?.prompt_tokens ?? 0;
       used.completion_tokens += reply.usage?.completion_tokens ?? 0;
@@ -155,10 +161,10 @@ function badToolCall(err: unknown): err is LlmError {
   return err instanceof LlmError && (err.code === "tool_use_failed" || /tool call/i.test(err.message));
 }
 
-async function callModel(messages: ChatMessage[], tools: ToolDef[], emit: (e: GenieEvent) => void) {
+async function callModel(messages: ChatMessage[], tools: ToolDef[], emit: (e: GenieEvent) => void, deadline: number) {
   const onText = (delta: string) => emit({ type: "text", delta });
   try {
-    return await streamChat({ messages, tools, onText });
+    return await streamChat({ messages, tools, onText, deadline });
   } catch (err) {
     if (!badToolCall(err)) throw err;
     emit({ type: "reset" });
@@ -169,6 +175,6 @@ async function callModel(messages: ChatMessage[], tools: ToolDef[], emit: (e: Ge
         "arguments. If place_order is not available, show the preview and ask the user to confirm.",
     };
     // the same model tends to make the same mistake again, so the next one tries
-    return streamChat({ messages: [...messages, note], tools, onText, avoid: err.model ? [err.model] : [] });
+    return streamChat({ messages: [...messages, note], tools, onText, deadline, avoid: err.model ? [err.model] : [] });
   }
 }

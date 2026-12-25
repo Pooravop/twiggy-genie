@@ -105,3 +105,21 @@ describe("streamChat model chain", () => {
     expect(reply.model).toBe("small");
   });
 });
+
+describe("streamChat deadline", () => {
+  beforeEach(() => {
+    resetModelRest();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    vi.stubEnv("GENIE_MODELS", "big,small");
+  });
+
+  it("does not wait past the turn's deadline", async () => {
+    fetchMock.mockResolvedValueOnce(limited(5)).mockResolvedValueOnce(limited(5));
+    const started = Date.now();
+    const err = await streamChat({ messages: [], tools: [], onText: () => {}, deadline: Date.now() + 1000 }).catch((e) => e);
+    expect(err).toMatchObject({ status: 429 });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});

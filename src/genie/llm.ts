@@ -91,6 +91,8 @@ export async function streamChat(opts: {
   onText: (delta: string) => void;
   // models to try last, like one that just wrote a broken tool call
   avoid?: string[];
+  // stop waiting for rate limits after this time (ms since epoch)
+  deadline?: number;
 }) {
   const key = process.env.LLM_API_KEY || process.env.GROQ_API_KEY;
   if (!key) throw new LlmError("GROQ_API_KEY is not set on the server.");
@@ -113,7 +115,11 @@ export async function streamChat(opts: {
   const avoid = opts.avoid ?? [];
   const all = genieModels();
   const models = [...all.filter((m) => !avoid.includes(m)), ...all.filter((m) => avoid.includes(m))];
-  for (let round = 0; round < 2; round++) {
+  // The per minute token limit (8K on the free plan) fits about two calls,
+  // so a busy turn often finds every model resting for a few seconds. Keep
+  // going round until one is free, up to LLM_MAX_WAIT_S.
+  const giveUpAt = Math.min(Date.now() + maxWaitMs(), opts.deadline ?? Infinity);
+  for (;;) {
     for (const model of models) {
       if ((restingUntil.get(model) ?? 0) > Date.now()) continue;
       const res = await send(model);
@@ -131,10 +137,9 @@ export async function streamChat(opts: {
       }
       rest(model, res);
     }
-    // every model is resting: wait for the first one to come back, if it is soon
-    const soonest = Math.min(...models.map((m) => restingUntil.get(m) ?? 0)) - Date.now();
-    if (round > 0 || soonest > maxWaitMs()) break;
-    await new Promise((r) => setTimeout(r, Math.max(soonest, 0)));
+    const soonest = Math.min(...models.map((m) => restingUntil.get(m) ?? 0));
+    if (soonest > giveUpAt) break;
+    await new Promise((r) => setTimeout(r, Math.max(soonest - Date.now(), 0) + 200));
   }
   throw new LlmError("The model is rate limited right now.", 429);
 }
