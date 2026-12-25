@@ -281,20 +281,23 @@ async function main() {
   const intents: Intent[] = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
   const spec = process.argv[3] ?? "1-25";
   const ids = spec === "all" ? intents.map((i) => i.id) : pickIds(spec);
-  const results: Result[] = [];
+  const ranAt = new Date().toISOString();
+  const out = path.join(root, "evals/results", `${ranAt.slice(0, 16).replace(/[:T]/g, "-")}.json`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  // written after every intent, so a run cut short still leaves its transcripts
+  const save = (results: Result[]) =>
+    fs.writeFileSync(out, JSON.stringify({ base, file, ran_at: ranAt, summary: summarise(results), results }, null, 2));
 
+  const results: Result[] = [];
   for (const intent of intents.filter((i) => ids.includes(i.id))) {
     console.log(`#${intent.id} ${intent.text}`);
     const r = await runIntent(base, intent);
     console.log(`    ${r.success ? "PASS" : "FAIL"} ${r.why}${r.violations.length ? ` | ${r.violations.join("; ")}` : ""}`);
     results.push(r);
+    save(results);
   }
 
-  const summary = summarise(results);
-  console.log(JSON.stringify(summary, null, 2));
-  const out = path.join(root, "evals/results", `${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`);
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, JSON.stringify({ base, file, ran_at: new Date().toISOString(), summary, results }, null, 2));
+  console.log(JSON.stringify(summarise(results), null, 2));
   console.log(`saved ${path.relative(root, out)}`);
 }
 
