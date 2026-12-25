@@ -9,7 +9,7 @@ export type ToolStatus = "ok" | "error" | "blocked";
 export type Stored = ChatMessage & { _tool?: string; _status?: ToolStatus };
 
 const KEEP_MESSAGES = 60;
-const FULL_RESULT_TURNS = 3;
+const FULL_RESULT_TURNS = 1;
 
 export async function loadHistory(userId: number): Promise<Stored[]> {
   const rows = await db
@@ -33,8 +33,9 @@ export async function clearHistory(userId: number) {
   await db.delete(schema.chatMessages).where(eq(schema.chatMessages.userId, userId));
 }
 
-// Old tool results (menus, searches) are big. Only the last few turns keep
-// theirs; the model can call the tool again if it needs an old one.
+// Old tool results (menus, searches) are big and get resent on every step.
+// Only the current turn keeps them. Earlier tool calls, with their dish ids,
+// stay visible, and the model can call view_cart or get_menu again.
 export function toModelMessages(history: Stored[]): ChatMessage[] {
   const userIdx = history.flatMap((m, i) => (m.role === "user" ? [i] : []));
   const cutoff = userIdx.length > FULL_RESULT_TURNS ? userIdx[userIdx.length - FULL_RESULT_TURNS] : 0;

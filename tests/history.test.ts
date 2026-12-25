@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { factsFromHistory, type Stored, toModelMessages } from "@/genie/history";
+
+const call = (id: string, name: string, args = "{}") => ({ id, type: "function" as const, function: { name, arguments: args } });
+
+const history: Stored[] = [
+  { role: "user", content: "kadai paneer" },
+  { role: "assistant", content: null, tool_calls: [call("c1", "get_menu", '{"restaurant_id":"R025"}')] },
+  { role: "tool", tool_call_id: "c1", content: '{"dishes":["a long menu"]}', _tool: "get_menu", _status: "ok" },
+  { role: "assistant", content: null, tool_calls: [call("c2", "preview_order")] },
+  { role: "tool", tool_call_id: "c2", content: '{"confirmation_id":"conf_1","total":272}', _tool: "preview_order", _status: "ok" },
+  { role: "assistant", content: "Rs 272. Place it?" },
+  { role: "user", content: "yes" },
+];
+
+describe("toModelMessages", () => {
+  it("trims tool results from earlier turns but keeps the calls and their ids", () => {
+    const out = toModelMessages(history);
+    expect(out[1]).toEqual({ role: "assistant", content: null, tool_calls: [call("c1", "get_menu", '{"restaurant_id":"R025"}')] });
+    expect(out[2]).toEqual({ role: "tool", tool_call_id: "c1", content: expect.stringMatching(/trimmed/) });
+    expect(out.at(-1)).toEqual({ role: "user", content: "yes" });
+  });
+
+  it("never sends our own _ keys to the model", () => {
+    expect(JSON.stringify(toModelMessages(history))).not.toMatch(/"_tool"|"_status"/);
+  });
+});
+
+describe("factsFromHistory", () => {
+  it("finds the latest preview", () => {
+    expect(factsFromHistory(history, "yes").previewFromEarlierTurn).toBe("conf_1");
+  });
+
+  it("forgets the preview once an order was placed with it", () => {
+    const placed: Stored[] = [
+      ...history,
+      { role: "assistant", content: null, tool_calls: [call("c3", "place_order")] },
+      { role: "tool", tool_call_id: "c3", content: '{"order_id":5}', _tool: "place_order", _status: "ok" },
+    ];
+    expect(factsFromHistory(placed, "yes").previewFromEarlierTurn).toBeNull();
+  });
+
+  it("remembers that the high total was already asked about", () => {
+    const asked: Stored[] = [
+      ...history,
+      { role: "assistant", content: null, tool_calls: [call("c3", "place_order")] },
+      { role: "tool", tool_call_id: "c3", content: "HIGH_TOTAL_NEEDS_SECOND_YES: ...", _tool: "place_order", _status: "error" },
+    ];
+    const f = factsFromHistory(asked, "yes");
+    expect(f.highTotalAskedBefore).toBe(true);
+    expect(f.previewFromEarlierTurn).toBe("conf_1");
+  });
+
+  it("ignores calls Genie blocked", () => {
+    const blocked: Stored[] = [
+      ...history,
+      { role: "assistant", content: null, tool_calls: [call("c3", "place_order")] },
+      { role: "tool", tool_call_id: "c3", content: "BLOCKED_BY_GENIE: ...", _tool: "place_order", _status: "blocked" },
+    ];
+    expect(factsFromHistory(blocked, "yes").previewFromEarlierTurn).toBe("conf_1");
+  });
+});
