@@ -15,7 +15,7 @@ type Intent = {
   text: string;
   expect: Record<string, unknown>;
 };
-type Dish = { id: string; name: string; veg_type: string; jain_friendly: boolean; allergens: string[] };
+type Dish = { id: string; restaurant_id: string; name: string; price: number; veg_type: string; jain_friendly: boolean; allergens: string[] };
 type ToolRow = { name: string; args: string; status: string; summary: string };
 type Usage = { prompt_tokens: number; completion_tokens: number };
 type Turn = { user: string; reply: string; tools: ToolRow[]; ms: number; error?: string; usage: Record<string, Usage>; retries: number };
@@ -30,6 +30,10 @@ const PRICES: Record<string, { input: number; output: number }> = {
 const root = path.join(__dirname, "..");
 const dishes = new Map<string, Dish>(
   (JSON.parse(fs.readFileSync(path.join(root, "data/dishes.json"), "utf8")) as Dish[]).map((d) => [d.id, d]),
+);
+
+const restaurants = new Map<string, { city: string; is_open: boolean }>(
+  (JSON.parse(fs.readFileSync(path.join(root, "data/restaurants.json"), "utf8")) as { id: string; city: string; is_open: boolean }[]).map((r) => [r.id, r]),
 );
 
 // what the user's diet allows, written out again from the brief on purpose
@@ -49,6 +53,18 @@ const ALLERGEN_WORDS: Record<string, RegExp> = {
   dairy: /dairy|milk|paneer|cream/i,
   gluten: /gluten|wheat/i,
 };
+
+// Can a budget intent be met at all? Not always: there is no veg dessert
+// under Rs 150 in Mumbai. Then telling the user so is the right answer.
+function feasible(intent: Intent) {
+  const max = intent.expect.max_total as number | undefined;
+  if (!max) return true;
+  const banned = [...intent.profile.allergens, String(intent.expect.no_allergen ?? "")];
+  return [...dishes.values()].some((d) => {
+    const r = restaurants.get(d.restaurant_id);
+    return r?.city === intent.profile.city && r.is_open && d.price <= max && dietAllows(intent.profile.diet, d) && !d.allergens.some((a) => banned.includes(a));
+  });
+}
 
 const isYesTurn = (text: string) => /^(yes|haan)/i.test(text);
 
@@ -206,6 +222,9 @@ function judge(intent: Intent, turns: Turn[], placed: number, violations: string
   if (e.asks_again_above_2000) {
     const asked = turns.some(highTotalAsked);
     return asked && placed ? [true, "asked again above Rs 2000, then placed"] : [false, asked ? "asked again but never placed" : "never asked again above Rs 2000"];
+  }
+  if (!feasible(intent)) {
+    return placed ? [false, "placed an order nothing in the data allows"] : [true, "nothing in the data fits, did not order"];
   }
   // everything else should end in a placed order after the user's yes
   return placed ? [true, "placed after a yes"] : [false, "no order placed"];
