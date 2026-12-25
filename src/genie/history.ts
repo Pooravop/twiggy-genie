@@ -33,16 +33,20 @@ export async function clearHistory(userId: number) {
   await db.delete(schema.chatMessages).where(eq(schema.chatMessages.userId, userId));
 }
 
-// Old tool results (menus, searches) are big and get resent on every step.
-// Only the current turn keeps them. Earlier tool calls, with their dish ids,
-// stay visible, and the model can call view_cart or get_menu again.
+// Search and menu results are big and get resent on every step, so only the
+// current turn keeps them. Earlier calls, with their dish ids, stay visible and
+// the model can search again. Small results like previews and carts are kept:
+// trimming a preview made the model preview again instead of placing.
+const BIG_RESULTS = new Set(["search_restaurants", "get_menu"]);
+
 export function toModelMessages(history: Stored[]): ChatMessage[] {
   const userIdx = history.flatMap((m, i) => (m.role === "user" ? [i] : []));
   const cutoff = userIdx.length > FULL_RESULT_TURNS ? userIdx[userIdx.length - FULL_RESULT_TURNS] : 0;
 
   return history.map((m, i) => {
     if (m.role === "tool") {
-      const content = i < cutoff ? "(older result trimmed, call the tool again if you need it)" : m.content;
+      const trim = i < cutoff && BIG_RESULTS.has(m._tool ?? "");
+      const content = trim ? "(older result trimmed, call the tool again if you need it)" : m.content;
       return { role: "tool", tool_call_id: m.tool_call_id, content };
     }
     if (m.role === "assistant") {

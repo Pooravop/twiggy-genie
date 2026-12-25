@@ -21,6 +21,11 @@ describe("toModelMessages", () => {
     expect(out.at(-1)).toEqual({ role: "user", content: "yes" });
   });
 
+  it("keeps small results like the preview, so the model can see what the user said yes to", () => {
+    const out = toModelMessages(history);
+    expect(out[4]).toEqual({ role: "tool", tool_call_id: "c2", content: expect.stringContaining("conf_1") });
+  });
+
   it("never sends our own _ keys to the model", () => {
     expect(JSON.stringify(toModelMessages(history))).not.toMatch(/"_tool"|"_status"/);
   });

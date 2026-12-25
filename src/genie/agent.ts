@@ -61,6 +61,12 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
         { role: "system", content: systemPrompt(user) },
         ...toModelMessages([...history, ...fresh]),
       ];
+      if (step === 0 && offered.has("place_order")) {
+        messages.push({
+          role: "system",
+          content: `The user said yes to the preview (${facts.previewFromEarlierTurn}). Call place_order now.`,
+        });
+      }
       if (nudged) messages.push({ role: "system", content: "Your last reply was empty. Answer the user now." });
       const reply = await callModel(messages, defs.filter((d) => offered.has(d.function.name)), emit);
       usage.prompt_tokens += reply.usage?.prompt_tokens ?? 0;

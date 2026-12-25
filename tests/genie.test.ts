@@ -64,6 +64,8 @@ describe("genie turn", () => {
       .mockResolvedValueOnce(say("Placed."));
     const events = await turn(user, "yes please");
     expect(toolRows(events)).toEqual(["place_order:ok"]);
+    // the model is told what the yes was for, so it places instead of previewing again
+    expect(model.mock.calls.at(-2)![0].messages.at(-1)).toMatchObject({ role: "system", content: expect.stringMatching(/Call place_order now/) });
     expect(await ordersOf(user.id)).toHaveLength(1);
   });
 
