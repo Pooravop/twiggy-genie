@@ -182,7 +182,7 @@ This is the rule Genie follows. The prompt states it and the tools and `policy.t
 ### Things that went wrong with the model, and the fix in code
 
 - It converted a UTC delivery time to IST by itself and got it wrong ("11:44 PM" for 5:13 pm). Orders now carry `expected_delivery_time_ist`.
-- It sometimes writes broken tool call JSON, or calls `place_order` when it wasn't offered. Groq rejects the whole reply; Genie retries once with a note saying what went wrong.
+- It sometimes writes broken tool call JSON, or calls `place_order` when it wasn't offered. Groq rejects the whole reply; Genie retries up to twice with a note saying what went wrong, each time on a model that hasn't failed on that request.
 - It sometimes spends a reply on reasoning and says nothing. Genie asks once more, then falls back to "could you say that again".
 - It invented a `max_spice_level` argument. That was a fair ask for "less spicy", so search has it now.
 - In a live test the model failed (rate limit) right after `preview_order`, so the user never saw the preview, and the next "haan" still placed the order. A preview now only counts once Genie's reply after it reached the user (`factsFromHistory`).
@@ -191,7 +191,8 @@ This is the rule Genie follows. The prompt states it and the tools and `policy.t
 Found by the eval script (`evals/run.ts`):
 
 - The user said "you choose" to a list from the previous turn. That search result had been trimmed, so the model guessed `D0001`, the wrong dish at the wrong price, then had to undo it. Old results now keep dish ids and prices.
-- gpt-oss-120b wrote unparseable tool arguments twice in a row on the same request. The retry now goes to the next model first.
+- gpt-oss-120b wrote unparseable tool arguments twice in a row on the same request, and in the next run qwen and gpt-oss-20b did the same one after the other. Retries now go to a model that hasn't failed yet, up to two of them.
+- Most turns that ended without an order were searches that found nothing: the model asked for `cuisine: "Indian"` when only North Indian and South Indian exist, or put words like "light" and "jain food" in the query. Search now matches cuisines by word, reads diet words as the veg filter, ignores words no dish name has, and an empty result lists the cuisines in the city (`searchRestaurants`).
 - gpt-oss-120b was limited for one second, qwen took over and answered "I picked 5 Pav Bhaji, Rs 570, should I place it?" without calling a single tool. Two fixes: short waits are waited out on the better model, and a request for a yes with no preview behind it is sent back.
 - For 10 biryanis (Rs 2280) the model asked for the second yes on its own instead of calling `place_order`. The code only counted the tool's refusal, so the user would have had to say yes three times. Now either way counts.
 
