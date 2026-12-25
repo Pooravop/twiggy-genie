@@ -153,6 +153,23 @@ describe("genie turn", () => {
     expect(events.find((e) => e.type === "text")).toMatchObject({ delta: expect.stringMatching(/say that again/) });
   });
 
+  it("sends back a reply that asks for a yes with no preview behind it", async () => {
+    const user = await newUser();
+    model
+      .mockResolvedValueOnce(say("I picked 5 Pav Bhaji, that's Rs 570. Should I place it?"))
+      .mockResolvedValueOnce(tools(call("add_to_cart", { dish_id: "D0001" }), call("preview_order")))
+      .mockResolvedValueOnce(say("Mysore Masala Dosa, Rs 343. Shall I place it?"));
+
+    const events = await turn(user, "you choose");
+    expect(model.mock.calls[1][0].messages.at(-1)).toMatchObject({ role: "system", content: expect.stringMatching(/no preview/) });
+    // the made up reply was dropped from the page and from the history
+    expect(events.filter((e) => e.type === "reset").length).toBeGreaterThan(0);
+    const shown = toDisplay(await loadHistory(user.id)).filter((i) => i.kind === "assistant");
+    expect(shown).toEqual([{ kind: "assistant", text: "Mysore Masala Dosa, Rs 343. Shall I place it?" }]);
+    // the note is for the step right after, not for the rest of the turn
+    expect(model.mock.calls[2][0].messages.some((m) => m.role === "system" && /no preview/.test(m.content))).toBe(false);
+  });
+
   it("stores the turn so the page can show it again", async () => {
     const user = await newUser();
     model.mockResolvedValueOnce(tools(call("view_cart"))).mockResolvedValueOnce(say("Your cart is empty."));

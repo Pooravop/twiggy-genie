@@ -5,7 +5,7 @@ import { createTwiggyServer } from "@/mcp/tools";
 import { type ChatMessage, LlmError, streamChat, type ToolDef, type Usage } from "./llm";
 import { factsFromHistory, loadHistory, saveMessages, type Stored, summarize, toModelMessages } from "./history";
 import { compactResult, smallerSearch } from "./compact";
-import { checkCall, toolsToOffer } from "./policy";
+import { asksToPlaceOrder, checkCall, toolsToOffer } from "./policy";
 import { systemPrompt } from "./prompt";
 import { describeUsual, usualDishes } from "./usual";
 
@@ -63,6 +63,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
   const usage: Record<string, Usage> = {};
   let toolCalls = 0;
   let nudged = false;
+  let sentBackAt = -1;
 
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
@@ -78,6 +79,12 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
         });
       }
       if (nudged) messages.push({ role: "system", content: "Your last reply was empty. Answer the user now." });
+      if (sentBackAt >= 0 && step === sentBackAt + 1) {
+        messages.push({
+          role: "system",
+          content: "You asked the user to confirm an order, but there is no preview. Add the dishes with add_to_cart and call preview_order first, then show what it returns.",
+        });
+      }
       const reply = await callModel(messages, defs.filter((d) => offered.has(d.function.name)), emit, turnDeadline(started));
       const used = (usage[reply.model] ??= { prompt_tokens: 0, completion_tokens: 0 });
       used.prompt_tokens += reply.usage?.prompt_tokens ?? 0;
@@ -87,6 +94,14 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
         // gpt-oss sometimes spends the whole reply on reasoning and says nothing
         if (!reply.content.trim() && !nudged) {
           nudged = true;
+          continue;
+        }
+        // the model has asked for a yes to a cart and total it made up, with no
+        // tool calls behind it. Send it back once to do it properly.
+        const hasPreview = facts.previewedThisTurn || facts.previewFromEarlierTurn;
+        if (sentBackAt < 0 && !hasPreview && asksToPlaceOrder(reply.content)) {
+          sentBackAt = step;
+          emit({ type: "reset" });
           continue;
         }
         const text = reply.content.trim() ? reply.content : "Sorry, I lost my train of thought. Could you say that again?";

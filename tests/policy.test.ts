@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCall, isYes, type TurnFacts, toolsToOffer } from "@/genie/policy";
+import { asksToPlaceOrder, checkCall, isYes, type TurnFacts, toolsToOffer } from "@/genie/policy";
 
 const ALL = ["search_restaurants", "add_to_cart", "preview_order", "place_order", "cancel_order"];
 
@@ -92,5 +92,19 @@ describe("checkCall", () => {
 
   it("leaves read tools alone", () => {
     expect(checkCall("search_restaurants", { query: "dosa" }, facts())).toEqual({ ok: true, args: { query: "dosa" } });
+  });
+});
+
+describe("asksToPlaceOrder", () => {
+  it("spots a request for a yes to an order", () => {
+    for (const t of ["Rs 570. Shall I place it?", "Want me to order this for you?", "Should I go ahead?", "Can I place the order?", "Confirm the order?"]) {
+      expect(asksToPlaceOrder(t), t).toBe(true);
+    }
+  });
+
+  it("leaves clarifying questions alone", () => {
+    for (const t of ["What would you like to order?", "Veg or non-veg?", "Which restaurant do you want to order from?", "I will place it once you confirm."]) {
+      expect(asksToPlaceOrder(t), t).toBe(false);
+    }
   });
 });

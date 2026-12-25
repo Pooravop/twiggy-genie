@@ -6,8 +6,12 @@
 //                   at most once per turn, and always with the id of the
 //                   latest preview (the one the user actually saw).
 //   confirm_high_total
-//                   only if an earlier turn already got the "above Rs 2000"
-//                   refusal, so the second yes is a separate message.
+//                   only if the user already said yes once to the shown
+//                   preview and Genie asked again, so the second yes is a
+//                   separate message.
+//   asking for a yes
+//                   only with a real preview behind it. A reply that asks
+//                   "shall I place it?" with no preview_order gets sent back.
 //   cancel_order    only if the latest message asks to cancel.
 //   replace_cart    only if the user agreed or asked to clear the cart.
 
@@ -32,6 +36,15 @@ export function isYes(text: string) {
   return YES_START.test(t) && !NO_WORDS.test(t);
 }
 
+// "Shall I place it?", "Want me to order this?", "Confirm the order?", but
+// not a clarifying question like "What would you like to order?"
+const ASKS_TO_PLACE =
+  /\b(place (it|this|that|them|the order|your order|this order)|(shall|should|can) i (place|order|go ahead)|want me to (place|order|go ahead)|confirm (the|your|this) order|go ahead (and|with))\b/;
+
+export function asksToPlaceOrder(text: string) {
+  return text.includes("?") && ASKS_TO_PLACE.test(normalize(text));
+}
+
 export function asksToCancel(text: string) {
   return /\bcancel\b/.test(normalize(text));
 }
@@ -45,7 +58,7 @@ export type TurnFacts = {
   latestUserText: string;
   // confirmation id from the newest successful preview_order before this turn
   previewFromEarlierTurn: string | null;
-  // an earlier turn got HIGH_TOTAL_NEEDS_SECOND_YES for that preview
+  // the user said yes once to that preview (above Rs 2000) and was asked again
   highTotalAskedBefore: boolean;
   previewedThisTurn: boolean;
   placedThisTurn: boolean;
