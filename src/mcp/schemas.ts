@@ -119,5 +119,6 @@ export const OrderOutput = z.object({
   placed_at: z.string(),
   delivery_eta_minutes: z.number(),
   expected_delivery_at: z.string(),
+  expected_delivery_time_ist: z.string(),
   can_cancel: z.boolean(),
 });

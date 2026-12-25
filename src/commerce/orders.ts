@@ -4,6 +4,7 @@ import type { User } from "@/auth/users";
 import { db, schema } from "@/db";
 import { canCancel, expectedDeliveryAt, orderStatus } from "@/sim/lifecycle";
 import { dishBlockReason } from "@/guards/dish-safety";
+import { istClock } from "@/lib/hours";
 import { type Cart, cartHash, getCart } from "./cart";
 import { CommerceError } from "./errors";
 
@@ -164,6 +165,7 @@ export function orderView(order: Order, restaurantName?: string) {
     placed_at: order.placedAt.toISOString(),
     delivery_eta_minutes: order.prepMinutes + order.travelMinutes,
     expected_delivery_at: expectedDeliveryAt(order).toISOString(),
+    expected_delivery_time_ist: istClock(expectedDeliveryAt(order)),
     can_cancel: canCancel(status),
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deliveryEtaMinutes, haversineKm, travelMinutes } from "@/lib/geo";
-import { withinOpenHours } from "@/lib/hours";
+import { istClock, withinOpenHours } from "@/lib/hours";
 
 describe("haversine and eta", () => {
   it("is zero for the same point", () => {
@@ -41,5 +41,14 @@ describe("open hours", () => {
     expect(withinOpenHours("18:00-02:00", ist("01:30"))).toBe(true);
     expect(withinOpenHours("18:00-02:00", ist("02:00"))).toBe(false);
     expect(withinOpenHours("18:00-02:00", ist("12:00"))).toBe(false);
+  });
+});
+
+describe("istClock", () => {
+  it("shows UTC times as IST clock time", () => {
+    // the order from my test chat: due 11:43 UTC, which the model called "11:44 PM"
+    expect(istClock(new Date("2026-12-25T11:43:58Z"))).toBe("5:13 pm");
+    expect(istClock(new Date("2026-12-25T18:45:00Z"))).toBe("12:15 am");
+    expect(istClock(new Date("2026-12-25T06:30:00Z"))).toBe("12:00 pm");
   });
 });

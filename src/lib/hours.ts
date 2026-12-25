@@ -19,3 +19,11 @@ export function withinOpenHours(openHours: string, now: Date) {
   if (start <= end) return t >= start && t < end;
   return t >= start || t < end;
 }
+
+// "5:13 pm" in IST, so nobody (the model included) has to convert from UTC
+export function istClock(date: Date) {
+  const t = istMinutesOfDay(date);
+  const h = Math.floor(t / 60);
+  const m = String(t % 60).padStart(2, "0");
+  return `${h % 12 || 12}:${m} ${h < 12 ? "am" : "pm"}`;
+}
