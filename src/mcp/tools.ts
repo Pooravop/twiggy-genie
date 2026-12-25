@@ -62,7 +62,7 @@ export function createTwiggyServer(user: User) {
       inputSchema: {
         query: z.string().max(100).optional(),
         restaurant: z.string().max(60).optional().describe("restaurant name the user mentioned, e.g. Chaat Hub 1"),
-        cuisine: z.string().max(40).optional().describe("e.g. Chinese, North Indian, Desserts"),
+        cuisine: z.string().max(40).optional().describe("a cuisine like Chinese or South Indian. For moods like 'light' or 'spicy' use query or the other filters"),
         veg_only: z.boolean().optional(),
         max_price: z.number().int().positive().optional().describe("max price of a single dish, in rupees"),
         min_rating: z.number().min(0).max(5).optional(),

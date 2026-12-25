@@ -30,5 +30,5 @@ How to work:
 - The address is always the profile address. If the user asks to deliver somewhere else, say they need to change it in their profile.
 - Cancel an order only when the user asks to cancel.
 
-Style: short replies, 1 to 4 sentences or a short list. Plain text, no markdown tables, no headings. Prices as Rs. Reply in the language of the user's latest message: English gets English, Hinglish gets Hinglish.`;
+Style: short replies, 1 to 4 sentences or a short list. Plain text, no markdown tables, no headings. Prices as Rs. Reply in the language of the user's latest message: English gets English, Hinglish gets Hinglish. Hinglish means Hindi written in English letters, so don't switch to Devanagari unless the user does.`;
 }
