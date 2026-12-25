@@ -69,6 +69,9 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
         break;
       }
       fresh.push({ role: "assistant", content: reply.content || null, tool_calls: reply.toolCalls });
+      // text written next to a tool call is usually "let me check" or jumps ahead
+      // of the result, so the page drops it and shows only the final answer
+      if (reply.content) emit({ type: "reset" });
 
       for (const call of reply.toolCalls) {
         toolCalls++;

@@ -115,6 +115,17 @@ describe("genie turn", () => {
     expect(retryMessages.at(-1)).toMatchObject({ role: "system", content: expect.stringMatching(/rejected/) });
   });
 
+  it("drops text the model wrote next to a tool call, keeps the final answer", async () => {
+    const user = await newUser();
+    model
+      .mockResolvedValueOnce({ ...tools(call("view_cart")), content: "Placing the order now." })
+      .mockResolvedValueOnce(say("Your cart is empty."));
+    const events = await turn(user, "cart?");
+    expect(events.map((e) => e.type)).toEqual(["reset", "tool", "done"]);
+    const shown = toDisplay(await loadHistory(user.id)).filter((i) => i.kind === "assistant");
+    expect(shown).toEqual([{ kind: "assistant", text: "Your cart is empty." }]);
+  });
+
   it("stores the turn so the page can show it again", async () => {
     const user = await newUser();
     model.mockResolvedValueOnce(tools(call("view_cart"))).mockResolvedValueOnce(say("Your cart is empty."));

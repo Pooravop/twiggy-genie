@@ -98,7 +98,7 @@ export function toDisplay(history: Stored[]): DisplayItem[] {
     if (m.role === "user") items.push({ kind: "user", text: m.content });
     else if (m.role === "assistant") {
       for (const c of m.tool_calls ?? []) calls.set(c.id, { name: c.function.name, args: c.function.arguments });
-      if (m.content?.trim()) items.push({ kind: "assistant", text: m.content });
+      if (!m.tool_calls?.length && m.content?.trim()) items.push({ kind: "assistant", text: m.content });
     } else if (m.role === "tool") {
       const call = calls.get(m.tool_call_id);
       items.push({
