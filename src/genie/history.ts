@@ -6,7 +6,8 @@ import type { TurnFacts } from "./policy";
 // A stored message is a ChatMessage plus a few keys starting with "_" that
 // are ours (tool name and outcome). They are stripped before the model sees it.
 export type ToolStatus = "ok" | "error" | "blocked";
-export type Stored = ChatMessage & { _tool?: string; _status?: ToolStatus };
+// _error marks our own "couldn't reach the model" replies.
+export type Stored = ChatMessage & { _tool?: string; _status?: ToolStatus; _error?: boolean };
 
 const KEEP_MESSAGES = 60;
 const FULL_RESULT_TURNS = 1;
@@ -59,17 +60,26 @@ export function toModelMessages(history: Stored[]): ChatMessage[] {
 }
 
 // Facts the ordering rules need, from everything before this turn.
+// A preview only counts once Genie's reply after it reached the user. If the
+// model failed right after preview_order, the user never saw it, so a "yes"
+// can't be a yes to it.
 export function factsFromHistory(history: Stored[], latestUserText: string): TurnFacts {
   let preview: string | null = null;
+  let unshown: string | null = null;
   let highTotalAsked = false;
 
   for (const m of history) {
+    if (m.role === "assistant" && !m.tool_calls?.length && m.content?.trim() && !m._error && unshown) {
+      preview = unshown;
+      unshown = null;
+      highTotalAsked = false;
+    }
     if (m.role !== "tool" || m._status === "blocked") continue;
     if (m._tool === "preview_order" && m._status === "ok") {
-      preview = confirmationIdOf(m.content);
-      highTotalAsked = false;
+      unshown = confirmationIdOf(m.content);
+      preview = null;
     } else if (m._tool === "place_order") {
-      if (m._status === "ok") preview = null;
+      if (m._status === "ok") preview = unshown = null;
       else if (m.content.startsWith("HIGH_TOTAL_NEEDS_SECOND_YES")) highTotalAsked = true;
     }
   }

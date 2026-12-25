@@ -69,6 +69,19 @@ describe("genie turn", () => {
     expect(await ordersOf(user.id)).toHaveLength(1);
   });
 
+  it("won't place a preview the user never saw (model failed right after it)", async () => {
+    const user = await newUser();
+    model
+      .mockResolvedValueOnce(tools(call("add_to_cart", { dish_id: "D0001" }), call("preview_order")))
+      .mockRejectedValueOnce(new LlmError("The model is rate limited right now.", 429));
+    await turn(user, "one masala dosa, show me the preview");
+
+    model.mockResolvedValueOnce(tools(call("place_order", {}))).mockResolvedValueOnce(say("Let me show you the preview first."));
+    const events = await turn(user, "haan, order kar do");
+    expect(toolRows(events)).toEqual(["place_order:blocked"]);
+    expect(await ordersOf(user.id)).toHaveLength(0);
+  });
+
   it("does not treat 'yes but...' as a yes", async () => {
     const user = await newUser();
     model

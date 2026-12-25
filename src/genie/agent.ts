@@ -117,7 +117,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
 
       if (step === MAX_STEPS - 1) {
         const text = "Sorry, that took too many steps. Could you say it a bit more simply?";
-        fresh.push({ role: "assistant", content: text });
+        fresh.push({ role: "assistant", content: text, _error: true });
         emit({ type: "text", delta: text });
       }
     }
@@ -127,7 +127,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
     emit({ type: "error", message: text });
     // if no tool ran, nothing happened: keep the failed attempt out of the history
     if (toolCalls === 0) fresh.length = 0;
-    else fresh.push({ role: "assistant", content: text });
+    else fresh.push({ role: "assistant", content: text, _error: true });
   } finally {
     await saveMessages(user.id, fresh);
     await client.close();

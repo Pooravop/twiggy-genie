@@ -56,6 +56,16 @@ describe("factsFromHistory", () => {
     expect(f.previewFromEarlierTurn).toBe("conf_1");
   });
 
+  it("doesn't count a preview the user never saw because the model failed after it", () => {
+    const unseen: Stored[] = [
+      { role: "user", content: "add it and preview" },
+      { role: "assistant", content: null, tool_calls: [call("c9", "preview_order")] },
+      { role: "tool", tool_call_id: "c9", content: '{"confirmation_id":"conf_9"}', _tool: "preview_order", _status: "ok" },
+      { role: "assistant", content: "I could not reach the language model just now.", _error: true },
+    ];
+    expect(factsFromHistory(unseen, "haan").previewFromEarlierTurn).toBeNull();
+  });
+
   it("ignores calls Genie blocked", () => {
     const blocked: Stored[] = [
       ...history,
