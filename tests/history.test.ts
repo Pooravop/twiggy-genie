@@ -67,6 +67,28 @@ describe("factsFromHistory", () => {
     expect(f.previewFromEarlierTurn).toBe("conf_1");
   });
 
+  it("counts the second yes when the model asked again on its own", () => {
+    const big = (afterYes: Stored) => [
+      { role: "user", content: "10 kadai paneer" },
+      { role: "assistant", content: null, tool_calls: [call("c1", "preview_order")] },
+      { role: "tool", tool_call_id: "c1", content: '{"confirmation_id":"conf_2","total":2280,"needs_extra_confirmation":true}', _tool: "preview_order", _status: "ok" },
+      { role: "assistant", content: "Rs 2280, that is above Rs 2000. Place it?" },
+      { role: "user", content: "yes, place it" },
+      afterYes,
+    ] as Stored[];
+
+    const askedAgain = factsFromHistory(big({ role: "assistant", content: "Please confirm once more: Rs 2280?" }), "yes");
+    expect(askedAgain).toMatchObject({ previewFromEarlierTurn: "conf_2", highTotalAskedBefore: true });
+    // an error reply is not Genie asking again
+    const failed = factsFromHistory(big({ role: "assistant", content: "I could not reach the model.", _error: true }), "yes");
+    expect(failed.highTotalAskedBefore).toBe(false);
+  });
+
+  it("does not treat a small order's yes as a second yes", () => {
+    const small: Stored[] = [...history, { role: "assistant", content: "Anything else?" }];
+    expect(factsFromHistory(small, "yes").highTotalAskedBefore).toBe(false);
+  });
+
   it("doesn't count a preview the user never saw because the model failed after it", () => {
     const unseen: Stored[] = [
       { role: "user", content: "add it and preview" },

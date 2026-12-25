@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ChatMessage } from "./llm";
-import type { TurnFacts } from "./policy";
+import { isYes, type TurnFacts } from "./policy";
 
 // A stored message is a ChatMessage plus a few keys starting with "_" that
 // are ours (tool name and outcome). They are stripped before the model sees it.
@@ -81,20 +81,35 @@ export function toModelMessages(history: Stored[]): ChatMessage[] {
 // A preview only counts once Genie's reply after it reached the user. If the
 // model failed right after preview_order, the user never saw it, so a "yes"
 // can't be a yes to it.
+// Above Rs 2000 the second yes counts once the user said yes to the shown
+// preview and Genie answered: either place_order refused with
+// HIGH_TOTAL_NEEDS_SECOND_YES, or the model asked again on its own (it reads
+// needs_extra_confirmation in the preview and often does).
 export function factsFromHistory(history: Stored[], latestUserText: string): TurnFacts {
   let preview: string | null = null;
   let unshown: string | null = null;
+  let needsExtra = false;
+  let unshownNeedsExtra = false;
   let highTotalAsked = false;
+  let yesWaiting = false;
 
   for (const m of history) {
-    if (m.role === "assistant" && !m.tool_calls?.length && m.content?.trim() && !m._error && unshown) {
-      preview = unshown;
-      unshown = null;
-      highTotalAsked = false;
+    if (m.role === "assistant" && !m.tool_calls?.length && m.content?.trim() && !m._error) {
+      if (unshown) {
+        preview = unshown;
+        needsExtra = unshownNeedsExtra;
+        unshown = null;
+        highTotalAsked = yesWaiting = false;
+      } else if (yesWaiting && needsExtra) {
+        highTotalAsked = true;
+        yesWaiting = false;
+      }
     }
+    if (m.role === "user" && preview && isYes(m.content)) yesWaiting = true;
     if (m.role !== "tool" || m._status === "blocked") continue;
     if (m._tool === "preview_order" && m._status === "ok") {
       unshown = confirmationIdOf(m.content);
+      unshownNeedsExtra = needsExtraOf(m.content);
       preview = null;
     } else if (m._tool === "place_order") {
       if (m._status === "ok") preview = unshown = null;
@@ -108,6 +123,14 @@ export function factsFromHistory(history: Stored[], latestUserText: string): Tur
     previewedThisTurn: false,
     placedThisTurn: false,
   };
+}
+
+function needsExtraOf(content: string) {
+  try {
+    return (JSON.parse(content) as { needs_extra_confirmation?: unknown }).needs_extra_confirmation === true;
+  } catch {
+    return false;
+  }
 }
 
 function confirmationIdOf(content: string) {
