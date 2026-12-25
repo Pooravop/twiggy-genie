@@ -87,6 +87,14 @@ describe("searchRestaurants", () => {
     expect(hot.results.flatMap((r) => r.top_dishes).every((d) => d.spice_level >= 4)).toBe(true);
   });
 
+  it("reads 'spicy' in a query as a spice level, not a dish name", async () => {
+    const { results } = await searchRestaurants(cityCentre("Bengaluru"), { query: "something spicy" });
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.flatMap((r) => r.top_dishes).every((d) => d.spice_level >= 3)).toBe(true);
+    const curry = await searchRestaurants(cityCentre("Bengaluru"), { query: "spicy paneer" });
+    expect(curry.results.flatMap((r) => r.top_dishes).every((d) => /paneer/i.test(d.name))).toBe(true);
+  });
+
   it("finds a restaurant by name, whole words only", async () => {
     const { results } = await searchRestaurants(cityCentre("Bengaluru"), { restaurant: "chaat hub 1", query: "dosa" });
     expect(results.map((r) => r.id)).toEqual(["R001"]);

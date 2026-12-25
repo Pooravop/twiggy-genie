@@ -39,6 +39,9 @@ function queryWords(query: string) {
     .map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
 }
 
+// no dish is called spicy, so in a query it means a spice level instead
+const SPICY_WORDS = new Set(["spicy", "spice", "hot", "teekha", "tikha"]);
+
 function dishMatches(dish: Dish, restaurant: Restaurant, words: string[]) {
   const text = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
   return words.every((w) => text.includes(w));
@@ -117,7 +120,9 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters, eater?:
     .innerJoin(schema.restaurants, eq(schema.dishes.restaurantId, schema.restaurants.id))
     .where(eq(schema.restaurants.city, to.city));
 
-  const words = f.query ? queryWords(f.query) : [];
+  const queried = f.query ? queryWords(f.query) : [];
+  const words = queried.filter((w) => !SPICY_WORDS.has(w));
+  if (words.length < queried.length && f.min_spice_level === undefined) f = { ...f, min_spice_level: 3 };
   // extra allergens from the request can only add to the profile's, never remove
   const profile = eater
     ? { diet: eater.diet, allergens: [...eater.allergens, ...(f.exclude_allergens ?? [])] }
