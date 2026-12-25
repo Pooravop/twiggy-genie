@@ -102,7 +102,18 @@ export async function streamChat(opts: {
   const key = process.env.LLM_API_KEY || process.env.GROQ_API_KEY;
   if (!key) throw new LlmError("GROQ_API_KEY is not set on the server.");
 
-  const send = (model: string) =>
+  // a connection that fails or times out gets one more try, then a clear error
+  const send = async (model: string) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await post(model);
+      } catch (err) {
+        if (attempt > 0) throw new LlmError("Could not connect to the model.", undefined, "network", model);
+        console.warn("llm connect failed, trying again", err instanceof Error ? err.message : err);
+      }
+    }
+  };
+  const post = (model: string) =>
     fetch(chatUrl(), {
       method: "POST",
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
@@ -137,8 +148,11 @@ export async function streamChat(opts: {
         try {
           return { ...(await readStream(res.body, opts.onText)), model };
         } catch (err) {
-          if (err instanceof LlmError) err.model = model;
-          throw err;
+          if (err instanceof LlmError) {
+            err.model = model;
+            throw err;
+          }
+          throw new LlmError("The connection to the model dropped.", undefined, "network", model);
         }
       }
       if (!tryNextModel(res.status)) {

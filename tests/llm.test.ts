@@ -130,3 +130,25 @@ describe("streamChat deadline", () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 });
+
+describe("streamChat network errors", () => {
+  beforeEach(() => {
+    resetModelRest();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    vi.stubEnv("GENIE_MODELS", "big");
+  });
+
+  it("tries a failed connection once more", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(sse({ choices: [{ delta: { content: "ok" } }] }));
+    expect((await ask()).content).toBe("ok");
+  });
+
+  it("turns a second failure into an LlmError so the user gets the clear message", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    const err = await ask().catch((e) => e);
+    expect(err).toBeInstanceOf(LlmError);
+    expect(err).toMatchObject({ code: "network", model: "big" });
+  });
+});
