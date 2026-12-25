@@ -52,6 +52,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
   const fresh: Stored[] = [{ role: "user", content: userText }];
   const usage: Usage = { prompt_tokens: 0, completion_tokens: 0 };
   let toolCalls = 0;
+  let nudged = false;
 
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
@@ -60,12 +61,20 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
         { role: "system", content: systemPrompt(user) },
         ...toModelMessages([...history, ...fresh]),
       ];
+      if (nudged) messages.push({ role: "system", content: "Your last reply was empty. Answer the user now." });
       const reply = await callModel(messages, defs.filter((d) => offered.has(d.function.name)), emit);
       usage.prompt_tokens += reply.usage?.prompt_tokens ?? 0;
       usage.completion_tokens += reply.usage?.completion_tokens ?? 0;
 
       if (!reply.toolCalls.length) {
-        fresh.push({ role: "assistant", content: reply.content });
+        // gpt-oss sometimes spends the whole reply on reasoning and says nothing
+        if (!reply.content.trim() && !nudged) {
+          nudged = true;
+          continue;
+        }
+        const text = reply.content.trim() ? reply.content : "Sorry, I lost my train of thought. Could you say that again?";
+        if (!reply.content.trim()) emit({ type: "text", delta: text });
+        fresh.push({ role: "assistant", content: text });
         break;
       }
       fresh.push({ role: "assistant", content: reply.content || null, tool_calls: reply.toolCalls });

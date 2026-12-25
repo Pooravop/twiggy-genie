@@ -126,6 +126,18 @@ describe("genie turn", () => {
     expect(shown).toEqual([{ kind: "assistant", text: "Your cart is empty." }]);
   });
 
+  it("asks the model again once if it replies with nothing", async () => {
+    const user = await newUser();
+    model.mockResolvedValueOnce(say("")).mockResolvedValueOnce(say("What would you like?"));
+    await turn(user, "hmm");
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(model.mock.calls[1][0].messages.at(-1)).toMatchObject({ role: "system", content: expect.stringMatching(/empty/) });
+
+    model.mockResolvedValueOnce(say("")).mockResolvedValueOnce(say(""));
+    const events = await turn(user, "hmm again");
+    expect(events.find((e) => e.type === "text")).toMatchObject({ delta: expect.stringMatching(/say that again/) });
+  });
+
   it("stores the turn so the page can show it again", async () => {
     const user = await newUser();
     model.mockResolvedValueOnce(tools(call("view_cart"))).mockResolvedValueOnce(say("Your cart is empty."));
