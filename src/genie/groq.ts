@@ -27,6 +27,7 @@ export class LlmError extends Error {
 }
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const MAX_RATE_LIMIT_WAIT_S = 20;
 
 export function genieModel() {
   return process.env.GENIE_MODEL || "openai/gpt-oss-120b";
@@ -50,18 +51,27 @@ export async function streamChat(opts: {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new LlmError("GROQ_API_KEY is not set on the server.");
 
-  const res = await fetch(GROQ_URL, {
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      model: genieModel(),
-      messages: opts.messages,
-      tools: opts.tools.length ? opts.tools : undefined,
-      stream: true,
-      temperature: 0.2,
-      reasoning_effort: process.env.GENIE_REASONING || "low",
-    }),
-  });
+  const send = () =>
+    fetch(GROQ_URL, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: genieModel(),
+        messages: opts.messages,
+        tools: opts.tools.length ? opts.tools : undefined,
+        stream: true,
+        temperature: 0.2,
+        reasoning_effort: process.env.GENIE_REASONING || "low",
+      }),
+    });
+
+  let res = await send();
+  // per-minute token limit: wait once if Groq says it frees up soon
+  const wait = Number(res.headers.get("retry-after"));
+  if (res.status === 429 && wait > 0 && wait <= MAX_RATE_LIMIT_WAIT_S) {
+    await new Promise((r) => setTimeout(r, wait * 1000));
+    res = await send();
+  }
 
   if (!res.ok || !res.body) {
     const body = (await res.json().catch(() => null)) as { error?: { message?: string; code?: string } } | null;
