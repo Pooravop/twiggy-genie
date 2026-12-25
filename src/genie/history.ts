@@ -35,10 +35,28 @@ export async function clearHistory(userId: number) {
 }
 
 // Search and menu results are big and get resent on every step, so only the
-// current turn keeps them. Earlier calls, with their dish ids, stay visible and
-// the model can search again. Small results like previews and carts are kept:
-// trimming a preview made the model preview again instead of placing.
+// current turn keeps them in full. Earlier ones shrink to one line per dish
+// with its id and price: with nothing left, the model guessed a dish id when
+// the user said "you choose" to a list it had shown. Small results like
+// previews and carts are kept: trimming a preview made the model preview
+// again instead of placing.
 const BIG_RESULTS = new Set(["search_restaurants", "get_menu"]);
+
+type DigestDish = { id: string; name: string; price: number };
+type DigestPlace = { id: string; name: string; top_dishes?: DigestDish[] };
+
+export function digest(content: string) {
+  try {
+    const data = JSON.parse(content) as { results?: DigestPlace[]; restaurant?: DigestPlace; dishes?: DigestDish[] };
+    const places = data.results ?? (data.restaurant ? [{ ...data.restaurant, top_dishes: data.dishes }] : []);
+    const lines = places.map(
+      (p) => `${p.id} ${p.name}: ${(p.top_dishes ?? []).map((d) => `${d.id} ${d.name} Rs ${d.price}`).join(", ")}`,
+    );
+    return `(older result, short form. Call the tool again for full details)\n${lines.join("\n")}`;
+  } catch {
+    return "(older result trimmed, call the tool again if you need it)";
+  }
+}
 
 export function toModelMessages(history: Stored[]): ChatMessage[] {
   const userIdx = history.flatMap((m, i) => (m.role === "user" ? [i] : []));
@@ -47,7 +65,7 @@ export function toModelMessages(history: Stored[]): ChatMessage[] {
   return history.map((m, i) => {
     if (m.role === "tool") {
       const trim = i < cutoff && BIG_RESULTS.has(m._tool ?? "");
-      const content = trim ? "(older result trimmed, call the tool again if you need it)" : m.content;
+      const content = trim ? digest(m.content) : m.content;
       return { role: "tool", tool_call_id: m.tool_call_id, content };
     }
     if (m.role === "assistant") {

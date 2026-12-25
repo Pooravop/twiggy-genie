@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { factsFromHistory, type Stored, toModelMessages } from "@/genie/history";
+import { digest, factsFromHistory, type Stored, toModelMessages } from "@/genie/history";
 
 const call = (id: string, name: string, args = "{}") => ({ id, type: "function" as const, function: { name, arguments: args } });
 
@@ -17,8 +17,19 @@ describe("toModelMessages", () => {
   it("trims tool results from earlier turns but keeps the calls and their ids", () => {
     const out = toModelMessages(history);
     expect(out[1]).toEqual({ role: "assistant", content: null, tool_calls: [call("c1", "get_menu", '{"restaurant_id":"R025"}')] });
-    expect(out[2]).toEqual({ role: "tool", tool_call_id: "c1", content: expect.stringMatching(/trimmed/) });
+    expect(out[2]).toEqual({ role: "tool", tool_call_id: "c1", content: expect.stringMatching(/^\(older result/) });
     expect(out.at(-1)).toEqual({ role: "user", content: "yes" });
+  });
+
+  it("shrinks an old search to dish ids, names and prices", () => {
+    const search = JSON.stringify({
+      results: [{ id: "R085", name: "Sweet Corner 85", rating: 4.6, top_dishes: [{ id: "D2114", name: "Mysore Masala Dosa", price: 272, rating: 4.7 }] }],
+    });
+    expect(digest(search)).toContain("R085 Sweet Corner 85: D2114 Mysore Masala Dosa Rs 272");
+    expect(digest(search)).not.toContain("4.7");
+    const menu = JSON.stringify({ restaurant: { id: "R001", name: "Chaat Hub 1" }, dishes: [{ id: "D0001", name: "Dosa", price: 343 }] });
+    expect(digest(menu)).toContain("R001 Chaat Hub 1: D0001 Dosa Rs 343");
+    expect(digest("RESTAURANT_NOT_FOUND: nope")).toMatch(/trimmed/);
   });
 
   it("keeps small results like the preview, so the model can see what the user said yes to", () => {
