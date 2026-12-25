@@ -22,6 +22,7 @@ export class LlmError extends Error {
     message: string,
     public status?: number,
     public code?: string,
+    public model?: string,
   ) {
     super(message);
   }
@@ -58,6 +59,13 @@ export function resetModelRest() {
 function rest(model: string, res: Response) {
   const seconds = Number(res.headers.get("retry-after")) || 60;
   restingUntil.set(model, Date.now() + seconds * 1000);
+  if (process.env.TOOL_LOG !== "off") {
+    const h = (name: string) => res.headers.get(name);
+    console.info(JSON.stringify({
+      event: "llm_resting", model, status: res.status, seconds,
+      requests_left: h("x-ratelimit-remaining-requests"), tokens_left: h("x-ratelimit-remaining-tokens"),
+    }));
+  }
 }
 
 // rate limits, a model that was removed, or the provider being overloaded
@@ -81,6 +89,8 @@ export async function streamChat(opts: {
   messages: ChatMessage[];
   tools: ToolDef[];
   onText: (delta: string) => void;
+  // models to try last, like one that just wrote a broken tool call
+  avoid?: string[];
 }) {
   const key = process.env.LLM_API_KEY || process.env.GROQ_API_KEY;
   if (!key) throw new LlmError("GROQ_API_KEY is not set on the server.");
@@ -100,12 +110,21 @@ export async function streamChat(opts: {
       }),
     });
 
-  const models = genieModels();
+  const avoid = opts.avoid ?? [];
+  const all = genieModels();
+  const models = [...all.filter((m) => !avoid.includes(m)), ...all.filter((m) => avoid.includes(m))];
   for (let round = 0; round < 2; round++) {
     for (const model of models) {
       if ((restingUntil.get(model) ?? 0) > Date.now()) continue;
       const res = await send(model);
-      if (res.ok && res.body) return { ...(await readStream(res.body, opts.onText)), model };
+      if (res.ok && res.body) {
+        try {
+          return { ...(await readStream(res.body, opts.onText)), model };
+        } catch (err) {
+          if (err instanceof LlmError) err.model = model;
+          throw err;
+        }
+      }
       if (!tryNextModel(res.status)) {
         const body = (await res.json().catch(() => null)) as Chunk | null;
         throw new LlmError(body?.error?.message ?? "No answer from the model.", res.status, body?.error?.code);

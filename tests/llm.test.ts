@@ -92,10 +92,16 @@ describe("streamChat model chain", () => {
     expect(reply.usage).toEqual({ prompt_tokens: 7, completion_tokens: 3 });
   });
 
-  it("throws an error sent inside the stream with its code", async () => {
+  it("throws an error sent inside the stream with its code and model", async () => {
     fetchMock.mockResolvedValueOnce(sse({ error: { message: "Failed to parse tool call", code: "tool_use_failed" } }));
     const err = await ask().catch((e) => e);
     expect(err).toBeInstanceOf(LlmError);
-    expect(err.code).toBe("tool_use_failed");
+    expect(err).toMatchObject({ code: "tool_use_failed", model: "big" });
+  });
+
+  it("tries an avoided model last", async () => {
+    fetchMock.mockResolvedValueOnce(sse({ choices: [{ delta: { content: "ok" } }] }));
+    const reply = await streamChat({ messages: [{ role: "user", content: "hi" }], tools: [], onText: () => {}, avoid: ["big"] });
+    expect(reply.model).toBe("small");
   });
 });

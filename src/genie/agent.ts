@@ -168,6 +168,7 @@ async function callModel(messages: ChatMessage[], tools: ToolDef[], emit: (e: Ge
         `Your last reply was rejected: ${err.message}. Only call the tools you were given, with valid JSON ` +
         "arguments. If place_order is not available, show the preview and ask the user to confirm.",
     };
-    return streamChat({ messages: [...messages, note], tools, onText });
+    // the same model tends to make the same mistake again, so the next one tries
+    return streamChat({ messages: [...messages, note], tools, onText, avoid: err.model ? [err.model] : [] });
   }
 }
