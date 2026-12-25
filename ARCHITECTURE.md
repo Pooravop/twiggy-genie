@@ -156,7 +156,7 @@ This is the rule Genie follows. The prompt states it and the tools and `policy.t
 - Genie asks exactly one short question only when it can't pick sensibly: nothing about food at all, a restaurant or dish that doesn't exist, or two very different options that fit equally. After one answer it picks a sensible option. It never asks twice in a row.
 - add_to_cart: act when the user named or picked a dish. Swapping or changing quantities counts as picking.
 - preview_order: always before an order, and again after any change to the cart. Genie shows items, total, delivery time and address, asks, and stops.
-- place_order: only in a later message than the preview, only when that message is a clear yes (short, starts with yes or ok or haan, nothing like "but" or "wait" or "change" in it), and only once per message. Enforced in code: the tool isn't even offered otherwise.
+- place_order: only in a later message than the preview, only after Genie's reply showing that preview reached the user, only when that message is a clear yes (short, starts with yes or ok or haan, nothing like "but" or "wait" or "change" in it), and only once per message. Enforced in code: the tool isn't even offered otherwise.
 - Above ₹2000: the first yes gets a refusal from `place_order`, Genie asks again naming the amount, and only the next yes goes through with `confirm_high_total`. Genie sets that flag itself from the history; the model can't.
 - cancel_order: only when the latest message asks to cancel. replace_cart: only when the user agreed to clear the cart.
 - Totals, ETAs, delivery times and the address are never worked out by the model, it quotes the tools.
@@ -167,6 +167,7 @@ This is the rule Genie follows. The prompt states it and the tools and `policy.t
 - It sometimes writes broken tool call JSON, or calls `place_order` when it wasn't offered. Groq rejects the whole reply; Genie retries once with a note saying what went wrong.
 - It sometimes spends a reply on reasoning and says nothing. Genie asks once more, then falls back to "could you say that again".
 - It invented a `max_spice_level` argument. That was a fair ask for "less spicy", so search has it now.
+- In a live test the model failed (rate limit) right after `preview_order`, so the user never saw the preview, and the next "haan" still placed the order. A preview now only counts once Genie's reply after it reached the user (`factsFromHistory`).
 - When old previews were trimmed from the history to save tokens, it previewed again on every "yes" and could never place. Previews are kept now, and on a yes turn Genie tells it which preview the yes was for.
 
 ## Trade-offs
