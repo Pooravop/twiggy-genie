@@ -24,11 +24,16 @@ export type SearchFilters = {
   exclude_allergens?: string[];
 };
 
-// words that show up in requests but don't help match a dish
+// Words that show up in requests but never in a dish name. In the eval the
+// model searched for "light jain lunch" and got nothing back. "jain" is here
+// because the profile's diet filter already handles it.
 const FILLER = new Set([
-  "a", "an", "the", "some", "something", "food", "order", "get", "me", "please",
-  "want", "i", "for", "from", "dish", "dishes", "meal",
+  "a", "an", "the", "some", "something", "anything", "food", "order", "get", "me", "please",
+  "want", "i", "for", "from", "dish", "dishes", "meal", "light", "nice", "good", "tasty",
+  "quick", "lunch", "dinner", "breakfast", "snack", "jain",
 ]);
+// these mean the veg filter, not a word to find in a dish name
+const VEG_WORDS = new Set(["veg", "vegetarian", "veggie"]);
 
 function queryWords(query: string) {
   return query
@@ -41,6 +46,12 @@ function queryWords(query: string) {
 
 // no dish is called spicy, so in a query it means a spice level instead
 const SPICY_WORDS = new Set(["spicy", "spice", "hot", "teekha", "tikha"]);
+
+// "Indian" finds North and South Indian, "dessert" finds Desserts.
+function cuisineMatches(cuisine: string, words: string[]) {
+  const have = cuisine.toLowerCase();
+  return words.every((w) => have.includes(w));
+}
 
 function dishMatches(dish: Dish, restaurant: Restaurant, words: string[]) {
   const text = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
@@ -121,8 +132,12 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters, eater?:
     .where(eq(schema.restaurants.city, to.city));
 
   const queried = f.query ? queryWords(f.query) : [];
-  const words = queried.filter((w) => !SPICY_WORDS.has(w));
-  if (words.length < queried.length && f.min_spice_level === undefined) f = { ...f, min_spice_level: 3 };
+  const cuisineWords = f.cuisine ? queryWords(f.cuisine) : [];
+  if ([...queried, ...cuisineWords].some((w) => VEG_WORDS.has(w))) f = { ...f, veg_only: true };
+  if (queried.some((w) => SPICY_WORDS.has(w)) && f.min_spice_level === undefined) f = { ...f, min_spice_level: 3 };
+  const words = queried.filter((w) => !SPICY_WORDS.has(w) && !VEG_WORDS.has(w));
+  const cuisine = cuisineWords.filter((w) => !VEG_WORDS.has(w));
+  const cuisinesHere = new Set(rows.map((row) => row.restaurants.cuisine));
   // extra allergens from the request can only add to the profile's, never remove
   const profile = eater
     ? { diet: eater.diet, allergens: [...eater.allergens, ...(f.exclude_allergens ?? [])] }
@@ -134,7 +149,7 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters, eater?:
 
   for (const { dishes: d, restaurants: r } of rows) {
     if (f.restaurant && !nameMatches(r.name, f.restaurant)) continue;
-    if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
+    if (!cuisineMatches(r.cuisine, cuisine)) continue;
     if (f.min_rating !== undefined && r.rating < f.min_rating) continue;
     if (!dishPassesFilters(d, f)) continue;
     if (words.length && !dishMatches(d, r, words)) continue;
@@ -171,7 +186,11 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters, eater?:
 
   // open places first, then by rating
   results.sort((a, b) => Number(b.is_open) - Number(a.is_open) || b.rating - a.rating);
-  return { results, hidden_for_your_profile: hidden.summary() };
+  // an empty result says what there is, so the agent can try again sensibly
+  const note = results.length
+    ? undefined
+    : `Nothing matched all the filters. Cuisines here: ${[...cuisinesHere].sort().join(", ")}. Try fewer filters, or put a dish name in query.`;
+  return { results, hidden_for_your_profile: hidden.summary(), note };
 }
 
 export async function getMenu(restaurantId: string, to: DeliverTo, eater?: Eater) {

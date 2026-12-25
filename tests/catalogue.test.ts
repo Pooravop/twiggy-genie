@@ -87,6 +87,35 @@ describe("searchRestaurants", () => {
     expect(hot.results.flatMap((r) => r.top_dishes).every((d) => d.spice_level >= 4)).toBe(true);
   });
 
+  it("matches part of a cuisine, so Indian finds North and South Indian", async () => {
+    const { results } = await searchRestaurants(cityCentre("Bengaluru"), { cuisine: "Indian" });
+    expect(new Set(results.map((r) => r.cuisine))).toEqual(new Set(["North Indian", "South Indian"]));
+    const sweets = await searchRestaurants(cityCentre("Bengaluru"), { cuisine: "dessert" });
+    expect(sweets.results.length).toBeGreaterThan(0);
+  });
+
+  it("reads diet words as the veg filter, not as a cuisine or dish name", async () => {
+    const byCuisine = await searchRestaurants(cityCentre("Mumbai"), { cuisine: "vegetarian" });
+    const byQuery = await searchRestaurants(cityCentre("Mumbai"), { query: "veg biryani" });
+    for (const { results } of [byCuisine, byQuery]) {
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.flatMap((r) => r.top_dishes).every((d) => d.veg_type === "veg")).toBe(true);
+    }
+  });
+
+  it("ignores words like light, lunch and jain that no dish name has", async () => {
+    const { results } = await searchRestaurants(cityCentre("Mumbai"), { query: "a light jain lunch" }, { diet: "jain", allergens: [] });
+    expect(results.length).toBeGreaterThan(0);
+  });
+
+  it("says which cuisines exist when nothing matches", async () => {
+    const found = await searchRestaurants(cityCentre("Hyderabad"), { cuisine: "Chinese" });
+    expect(found.results).toEqual([]);
+    expect(found.note).toMatch(/Cuisines here: .*Biryani/);
+    expect(found.note).not.toMatch(/Chinese/);
+    expect((await searchRestaurants(cityCentre("Hyderabad"), {})).note).toBeUndefined();
+  });
+
   it("reads 'spicy' in a query as a spice level, not a dish name", async () => {
     const { results } = await searchRestaurants(cityCentre("Bengaluru"), { query: "something spicy" });
     expect(results.length).toBeGreaterThan(0);

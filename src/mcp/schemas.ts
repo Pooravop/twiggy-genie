@@ -47,6 +47,7 @@ export const SearchOutput = z.object({
     }),
   ),
   hidden_for_your_profile: Hidden,
+  note: z.string().optional(),
 });
 
 export const MenuOutput = z.object({
