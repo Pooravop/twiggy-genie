@@ -1,0 +1,134 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { User } from "@/auth/users";
+import { createTwiggyServer } from "@/mcp/tools";
+import { type ChatMessage, LlmError, streamChat, type ToolDef, type Usage } from "./groq";
+import { factsFromHistory, loadHistory, saveMessages, type Stored, summarize, toModelMessages } from "./history";
+import { checkCall, toolsToOffer } from "./policy";
+import { systemPrompt } from "./prompt";
+
+const MAX_STEPS = 8;
+
+export type GenieEvent =
+  | { type: "text"; delta: string }
+  | { type: "tool"; name: string; args: string; status: "ok" | "error" | "blocked"; summary: string }
+  | { type: "done"; tool_calls: number; ms: number; usage: Usage }
+  | { type: "error"; message: string };
+
+// Genie is an MCP client of the same Twiggy server outside clients use, so it
+// gets exactly the same tools and guardrails. It runs in memory, bound to the
+// logged in user, instead of calling our own /mcp over the network.
+async function connectTools(user: User) {
+  const server = createTwiggyServer(user);
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const client = new Client({ name: "genie", version: "0.1.0" });
+  await client.connect(clientSide);
+  const { tools } = await client.listTools();
+  const defs: ToolDef[] = tools.map((t) => ({
+    type: "function",
+    function: { name: t.name, description: t.description, parameters: t.inputSchema },
+  }));
+  return { client, defs };
+}
+
+function parseArgs(raw: string): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(raw || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function runGenieTurn(user: User, userText: string, emit: (e: GenieEvent) => void) {
+  const started = Date.now();
+  const history = await loadHistory(user.id);
+  const facts = factsFromHistory(history, userText);
+  const { client, defs } = await connectTools(user);
+
+  const fresh: Stored[] = [{ role: "user", content: userText }];
+  const usage: Usage = { prompt_tokens: 0, completion_tokens: 0 };
+  let toolCalls = 0;
+
+  try {
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const offered = new Set(toolsToOffer(defs.map((d) => d.function.name), facts));
+      const messages: ChatMessage[] = [
+        { role: "system", content: systemPrompt(user) },
+        ...toModelMessages([...history, ...fresh]),
+      ];
+      const reply = await callModel(messages, defs.filter((d) => offered.has(d.function.name)), emit);
+      usage.prompt_tokens += reply.usage?.prompt_tokens ?? 0;
+      usage.completion_tokens += reply.usage?.completion_tokens ?? 0;
+
+      if (!reply.toolCalls.length) {
+        fresh.push({ role: "assistant", content: reply.content });
+        break;
+      }
+      fresh.push({ role: "assistant", content: reply.content || null, tool_calls: reply.toolCalls });
+
+      for (const call of reply.toolCalls) {
+        toolCalls++;
+        const name = call.function.name;
+        const args = parseArgs(call.function.arguments);
+        const check = !args
+          ? { ok: false as const, reason: "Arguments were not valid JSON." }
+          : !offered.has(name)
+            ? { ok: false as const, reason: `${name} is not available right now.` }
+            : checkCall(name, args, facts);
+
+        let content: string;
+        let status: "ok" | "error" | "blocked";
+        if (!check.ok) {
+          content = `BLOCKED_BY_GENIE: ${check.reason}`;
+          status = "blocked";
+        } else {
+          const result = await client.callTool({ name, arguments: check.args });
+          content = (result.content as { type: string; text?: string }[]).map((c) => c.text ?? "").join("\n");
+          status = result.isError ? "error" : "ok";
+          if (name === "preview_order" && status === "ok") facts.previewedThisTurn = true;
+          if (name === "place_order") facts.placedThisTurn = true;
+        }
+
+        fresh.push({ role: "tool", tool_call_id: call.id, content, _tool: name, _status: status });
+        emit({ type: "tool", name, args: JSON.stringify(check.ok ? check.args : args ?? {}), status, summary: summarize(content, status) });
+      }
+
+      if (step === MAX_STEPS - 1) {
+        const text = "Sorry, that took too many steps. Could you say it a bit more simply?";
+        fresh.push({ role: "assistant", content: text });
+        emit({ type: "text", delta: text });
+      }
+    }
+  } catch (err) {
+    if (!(err instanceof LlmError)) throw err;
+    const text = `I could not reach the language model just now (${err.message}). Nothing was ordered, please try again.`;
+    emit({ type: "error", message: text });
+    // if no tool ran, nothing happened: keep the failed attempt out of the history
+    if (toolCalls === 0) fresh.length = 0;
+    else fresh.push({ role: "assistant", content: text });
+  } finally {
+    await saveMessages(user.id, fresh);
+    await client.close();
+  }
+
+  const ms = Date.now() - started;
+  // one line per turn for the logs and the eval report, no message text
+  if (process.env.TOOL_LOG !== "off") {
+    console.info(JSON.stringify({ event: "genie_turn", user: user.id, tool_calls: toolCalls, ms, ...usage }));
+  }
+  emit({ type: "done", tool_calls: toolCalls, ms, usage });
+}
+
+// Groq sometimes rejects a malformed tool call from the model (tool_use_failed).
+// One retry usually fixes it.
+async function callModel(messages: ChatMessage[], tools: ToolDef[], emit: (e: GenieEvent) => void) {
+  const onText = (delta: string) => emit({ type: "text", delta });
+  try {
+    return await streamChat({ messages, tools, onText });
+  } catch (err) {
+    if (err instanceof LlmError && err.code === "tool_use_failed") return streamChat({ messages, tools, onText });
+    throw err;
+  }
+}

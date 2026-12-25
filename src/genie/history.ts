@@ -1,0 +1,130 @@
+import { asc, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import type { ChatMessage } from "./groq";
+import type { TurnFacts } from "./policy";
+
+// A stored message is a ChatMessage plus a few keys starting with "_" that
+// are ours (tool name and outcome). They are stripped before the model sees it.
+export type ToolStatus = "ok" | "error" | "blocked";
+export type Stored = ChatMessage & { _tool?: string; _status?: ToolStatus };
+
+const KEEP_MESSAGES = 60;
+const FULL_RESULT_TURNS = 3;
+
+export async function loadHistory(userId: number): Promise<Stored[]> {
+  const rows = await db
+    .select()
+    .from(schema.chatMessages)
+    .where(eq(schema.chatMessages.userId, userId))
+    .orderBy(asc(schema.chatMessages.id));
+  const messages = rows.map((r) => r.message as Stored);
+  // start at a user message so a tool result is never cut off from its call
+  let start = Math.max(0, messages.length - KEEP_MESSAGES);
+  while (start < messages.length && messages[start].role !== "user") start++;
+  return messages.slice(start);
+}
+
+export async function saveMessages(userId: number, messages: Stored[]) {
+  if (!messages.length) return;
+  await db.insert(schema.chatMessages).values(messages.map((message) => ({ userId, message })));
+}
+
+export async function clearHistory(userId: number) {
+  await db.delete(schema.chatMessages).where(eq(schema.chatMessages.userId, userId));
+}
+
+// Old tool results (menus, searches) are big. Only the last few turns keep
+// theirs; the model can call the tool again if it needs an old one.
+export function toModelMessages(history: Stored[]): ChatMessage[] {
+  const userIdx = history.flatMap((m, i) => (m.role === "user" ? [i] : []));
+  const cutoff = userIdx.length > FULL_RESULT_TURNS ? userIdx[userIdx.length - FULL_RESULT_TURNS] : 0;
+
+  return history.map((m, i) => {
+    if (m.role === "tool") {
+      const content = i < cutoff ? "(older result trimmed, call the tool again if you need it)" : m.content;
+      return { role: "tool", tool_call_id: m.tool_call_id, content };
+    }
+    if (m.role === "assistant") {
+      return m.tool_calls?.length
+        ? { role: "assistant", content: m.content, tool_calls: m.tool_calls }
+        : { role: "assistant", content: m.content };
+    }
+    return { role: m.role, content: m.content };
+  });
+}
+
+// Facts the ordering rules need, from everything before this turn.
+export function factsFromHistory(history: Stored[], latestUserText: string): TurnFacts {
+  let preview: string | null = null;
+  let highTotalAsked = false;
+
+  for (const m of history) {
+    if (m.role !== "tool" || m._status === "blocked") continue;
+    if (m._tool === "preview_order" && m._status === "ok") {
+      preview = confirmationIdOf(m.content);
+      highTotalAsked = false;
+    } else if (m._tool === "place_order") {
+      if (m._status === "ok") preview = null;
+      else if (m.content.startsWith("HIGH_TOTAL_NEEDS_SECOND_YES")) highTotalAsked = true;
+    }
+  }
+  return {
+    latestUserText,
+    previewFromEarlierTurn: preview,
+    highTotalAskedBefore: highTotalAsked,
+    previewedThisTurn: false,
+    placedThisTurn: false,
+  };
+}
+
+function confirmationIdOf(content: string) {
+  try {
+    const id = (JSON.parse(content) as { confirmation_id?: unknown }).confirmation_id;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+// What the chat page shows: user and assistant text, and one row per tool call.
+export type DisplayItem =
+  | { kind: "user" | "assistant"; text: string }
+  | { kind: "tool"; name: string; args: string; status: ToolStatus; summary: string };
+
+export function toDisplay(history: Stored[]): DisplayItem[] {
+  const calls = new Map<string, { name: string; args: string }>();
+  const items: DisplayItem[] = [];
+  for (const m of history) {
+    if (m.role === "user") items.push({ kind: "user", text: m.content });
+    else if (m.role === "assistant") {
+      for (const c of m.tool_calls ?? []) calls.set(c.id, { name: c.function.name, args: c.function.arguments });
+      if (m.content?.trim()) items.push({ kind: "assistant", text: m.content });
+    } else if (m.role === "tool") {
+      const call = calls.get(m.tool_call_id);
+      items.push({
+        kind: "tool",
+        name: call?.name ?? m._tool ?? "tool",
+        args: call?.args ?? "{}",
+        status: m._status ?? "ok",
+        summary: summarize(m.content, m._status ?? "ok"),
+      });
+    }
+  }
+  return items;
+}
+
+// one short line for the tool row: the error code, or a hint of what came back
+export function summarize(content: string, status: ToolStatus) {
+  if (status !== "ok") return content.slice(0, 160);
+  try {
+    const data = JSON.parse(content) as Record<string, unknown>;
+    if (Array.isArray(data.results)) return `${data.results.length} restaurants`;
+    if (Array.isArray(data.dishes)) return `${data.dishes.length} dishes`;
+    if ("confirmation_id" in data) return `total Rs ${data.total}, ETA ${data.delivery_eta_minutes} min`;
+    if ("order_id" in data) return `order ${data.order_id}: ${data.status}`;
+    if (Array.isArray(data.items)) return `${data.items.length} items, Rs ${data.item_total}`;
+  } catch {
+    // not JSON, fall through
+  }
+  return "done";
+}

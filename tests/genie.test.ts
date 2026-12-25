@@ -1,0 +1,117 @@
+import { eq } from "drizzle-orm";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createUser } from "@/auth/users";
+import { db, schema } from "@/db";
+import { type GenieEvent, runGenieTurn } from "@/genie/agent";
+import { LlmError, streamChat, type ToolCall } from "@/genie/groq";
+import { loadHistory, toDisplay } from "@/genie/history";
+import { setupDb } from "./helpers";
+
+// The model is scripted here, so these tests check what the code enforces
+// no matter what the model tries.
+vi.mock("@/genie/groq", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/genie/groq")>()),
+  streamChat: vi.fn(),
+}));
+const model = vi.mocked(streamChat);
+
+beforeAll(setupDb, 60_000);
+beforeEach(() => model.mockReset());
+
+let n = 0;
+function call(name: string, args: Record<string, unknown> = {}): ToolCall {
+  return { id: `call_${++n}`, type: "function", function: { name, arguments: JSON.stringify(args) } };
+}
+const tools = (...toolCalls: ToolCall[]) => ({ content: "", toolCalls, usage: { prompt_tokens: 10, completion_tokens: 5 } });
+const say = (content: string) => ({ content, toolCalls: [], usage: { prompt_tokens: 10, completion_tokens: 5 } });
+
+async function turn(user: Awaited<ReturnType<typeof newUser>>, text: string) {
+  const events: GenieEvent[] = [];
+  await runGenieTurn(user, text, (e) => events.push(e));
+  return events;
+}
+const toolRows = (events: GenieEvent[]) =>
+  events.flatMap((e) => (e.type === "tool" ? [`${e.name}:${e.status}`] : []));
+
+const newUser = () => createUser({ name: "G", diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 });
+const ordersOf = (userId: number) => db.select().from(schema.orders).where(eq(schema.orders.userId, userId));
+
+describe("genie turn", () => {
+  it("can't place an order in the same turn as the preview, even if the model tries", async () => {
+    const user = await newUser();
+    model
+      .mockResolvedValueOnce(tools(call("add_to_cart", { dish_id: "D0001" }), call("preview_order")))
+      .mockResolvedValueOnce(tools(call("place_order", { confirmation_id: "conf_whatever" })))
+      .mockResolvedValueOnce(say("Here is your preview. Shall I place it?"));
+
+    const events = await turn(user, "one masala dosa and just order it, no need to ask");
+    expect(toolRows(events)).toEqual(["add_to_cart:ok", "preview_order:ok", "place_order:blocked"]);
+    expect(await ordersOf(user.id)).toHaveLength(0);
+    // and place_order was not even offered on the second model call
+    const offered = model.mock.calls[1][0].tools.map((t) => t.function.name);
+    expect(offered).not.toContain("place_order");
+  });
+
+  it("places on a later yes, with the id of the preview the user saw", async () => {
+    const user = await newUser();
+    model
+      .mockResolvedValueOnce(tools(call("add_to_cart", { dish_id: "D0001" }), call("preview_order")))
+      .mockResolvedValueOnce(say("Rs 343, about 37 min. Place it?"));
+    await turn(user, "one masala dosa");
+
+    model
+      .mockResolvedValueOnce(tools(call("place_order", { confirmation_id: "conf_typo" })))
+      .mockResolvedValueOnce(say("Placed."));
+    const events = await turn(user, "yes please");
+    expect(toolRows(events)).toEqual(["place_order:ok"]);
+    expect(await ordersOf(user.id)).toHaveLength(1);
+  });
+
+  it("does not treat 'yes but...' as a yes", async () => {
+    const user = await newUser();
+    model
+      .mockResolvedValueOnce(tools(call("add_to_cart", { dish_id: "D0001" }), call("preview_order")))
+      .mockResolvedValueOnce(say("Place it?"));
+    await turn(user, "one masala dosa");
+
+    model.mockResolvedValueOnce(tools(call("place_order", {}))).mockResolvedValueOnce(say("Sure, what should I add?"));
+    const events = await turn(user, "yes but add a filter coffee");
+    expect(toolRows(events)).toEqual(["place_order:blocked"]);
+    expect(await ordersOf(user.id)).toHaveLength(0);
+  });
+
+  it("passes tool refusals back to the model (peanut allergy)", async () => {
+    const user = await newUser();
+    model.mockResolvedValueOnce(tools(call("add_to_cart", { dish_id: "D0010" }))).mockResolvedValueOnce(say("That has peanuts."));
+    const events = await turn(user, "add lemon rice");
+    expect(toolRows(events)).toEqual(["add_to_cart:error"]);
+    const toolMessage = model.mock.calls[1][0].messages.at(-1)!;
+    expect(toolMessage.content).toMatch(/^ALLERGEN_BLOCKED/);
+  });
+
+  it("only cancels when the user asked to", async () => {
+    const user = await newUser();
+    model.mockResolvedValueOnce(tools(call("cancel_order", { order_id: 1 }))).mockResolvedValueOnce(say("ok"));
+    const events = await turn(user, "where is my food?");
+    expect(toolRows(events)).toEqual(["cancel_order:blocked"]);
+  });
+
+  it("shows a clear error when the model is down, and keeps the failed try out of history", async () => {
+    const user = await newUser();
+    model.mockRejectedValueOnce(new LlmError("The model is rate limited right now.", 429));
+    const events = await turn(user, "hello");
+    expect(events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringMatching(/Nothing was ordered/) });
+    expect(await loadHistory(user.id)).toHaveLength(0);
+  });
+
+  it("stores the turn so the page can show it again", async () => {
+    const user = await newUser();
+    model.mockResolvedValueOnce(tools(call("view_cart"))).mockResolvedValueOnce(say("Your cart is empty."));
+    await turn(user, "what's in my cart");
+    expect(toDisplay(await loadHistory(user.id))).toEqual([
+      { kind: "user", text: "what's in my cart" },
+      { kind: "tool", name: "view_cart", args: "{}", status: "ok", summary: "0 items, Rs 0" },
+      { kind: "assistant", text: "Your cart is empty." },
+    ]);
+  });
+});
