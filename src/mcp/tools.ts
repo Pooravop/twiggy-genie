@@ -57,9 +57,11 @@ export function createTwiggyServer(user: User) {
         "Find restaurants that deliver to the user's address, with matching dishes and delivery ETA. " +
         "Dishes that break the user's diet or contain their allergens are never shown; " +
         "hidden_for_your_profile says how many were left out and why. " +
-        "All filters are optional. query matches dish names and cuisine, for example 'paneer biryani' or 'dessert'.",
+        "All filters are optional. query matches dish names and cuisine, for example 'paneer biryani' or 'dessert'. " +
+        "Use restaurant for a restaurant name.",
       inputSchema: {
         query: z.string().max(100).optional(),
+        restaurant: z.string().max(60).optional().describe("restaurant name the user mentioned, e.g. Chaat Hub 1"),
         cuisine: z.string().max(40).optional().describe("e.g. Chinese, North Indian, Desserts"),
         veg_only: z.boolean().optional(),
         max_price: z.number().int().positive().optional().describe("max price of a single dish, in rupees"),

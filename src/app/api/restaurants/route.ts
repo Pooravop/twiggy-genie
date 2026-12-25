@@ -5,6 +5,7 @@ import { deliverToFromParams } from "@/commerce/deliver-to";
 
 const Filters = z.object({
   query: z.string().max(100).optional(),
+  restaurant: z.string().max(60).optional(),
   cuisine: z.string().max(40).optional(),
   veg_only: z.stringbool().optional(),
   max_price: z.coerce.number().int().positive().optional(),

@@ -79,6 +79,17 @@ describe("searchRestaurants", () => {
     }
   });
 
+  it("finds a restaurant by name, whole words only", async () => {
+    const { results } = await searchRestaurants(cityCentre("Bengaluru"), { restaurant: "chaat hub 1", query: "dosa" });
+    expect(results.map((r) => r.id)).toEqual(["R001"]);
+
+    // intent 6 asks for Spice House 7; only 64 and 94 exist
+    const spice = await searchRestaurants(cityCentre("Hyderabad"), { restaurant: "Spice House 7" });
+    expect(spice.results).toHaveLength(0);
+    const both = await searchRestaurants(cityCentre("Hyderabad"), { restaurant: "spice house" });
+    expect(both.results.map((r) => r.id).sort()).toEqual(["R064", "R094"]);
+  });
+
   it("puts closed restaurants after open ones", async () => {
     const { results } = await searchRestaurants(cityCentre("Bengaluru"), {});
     const firstClosed = results.findIndex((r) => !r.is_open);

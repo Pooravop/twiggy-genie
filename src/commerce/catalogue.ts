@@ -13,6 +13,7 @@ export type DeliverTo = { city: string; lat: number; lng: number };
 
 export type SearchFilters = {
   query?: string;
+  restaurant?: string;
   cuisine?: string;
   veg_only?: boolean;
   max_price?: number;
@@ -40,6 +41,13 @@ function queryWords(query: string) {
 function dishMatches(dish: Dish, restaurant: Restaurant, words: string[]) {
   const text = `${dish.name} ${restaurant.cuisine}`.toLowerCase();
   return words.every((w) => text.includes(w));
+}
+
+// Whole words, so "Spice House 7" does not match "Spice House 74".
+function nameMatches(name: string, wanted: string) {
+  const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  const have = new Set(words(name));
+  return words(wanted).every((w) => have.has(w));
 }
 
 function dishPassesFilters(dish: Dish, f: SearchFilters) {
@@ -118,6 +126,7 @@ export async function searchRestaurants(to: DeliverTo, f: SearchFilters, eater?:
   const byRestaurant = new Map<string, { r: Restaurant; dishes: Dish[] }>();
 
   for (const { dishes: d, restaurants: r } of rows) {
+    if (f.restaurant && !nameMatches(r.name, f.restaurant)) continue;
     if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
     if (f.min_rating !== undefined && r.rating < f.min_rating) continue;
     if (!dishPassesFilters(d, f)) continue;
