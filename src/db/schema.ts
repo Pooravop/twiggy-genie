@@ -105,6 +105,22 @@ export const confirmations = pgTable("confirmations", {
   usedAt: timestamp("used_at", { withTimezone: true }),
 });
 
+// Genie chat history, kept on the server so the ordering rules check what was
+// really said and called, not what a browser claims. One row per model message
+// (user, assistant, or tool result), in the OpenAI chat format.
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    message: jsonb("message").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("chat_messages_user_idx").on(t.userId)],
+);
+
 export type OrderLine = {
   dish_id: string;
   name: string;
