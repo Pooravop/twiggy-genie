@@ -8,7 +8,7 @@ import { istClock } from "@/lib/hours";
 import { type Cart, cartHash, getCart } from "./cart";
 import { CommerceError } from "./errors";
 
-export const CONFIRMATION_TTL_MINUTES = 5;
+export const CONFIRMATION_TTL_MINUTES = 3;
 // above this the user has to say yes a second time
 export const HIGH_TOTAL_LIMIT = 2000;
 

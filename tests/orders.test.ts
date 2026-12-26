@@ -42,6 +42,14 @@ describe("preview_order", () => {
     expect(preview.deliver_to).toBe("Flat 4B, Koramangala, Bengaluru");
     expect(preview.needs_extra_confirmation).toBe(false);
   });
+
+  it("gives the confirmation id 3 minutes", async () => {
+    const before = Date.now();
+    const preview = await previewOrder(await userWithCart());
+    const minutes = (new Date(preview.expires_at).getTime() - before) / 60_000;
+    expect(minutes).toBeGreaterThan(2.9);
+    expect(minutes).toBeLessThanOrEqual(3.01);
+  });
 });
 
 describe("place_order needs a valid confirmation id", () => {
