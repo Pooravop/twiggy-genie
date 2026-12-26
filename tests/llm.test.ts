@@ -68,7 +68,7 @@ describe("streamChat model chain", () => {
 
   it("gives up with a 429 when every model is out for long", async () => {
     fetchMock.mockResolvedValueOnce(limited(3600)).mockResolvedValueOnce(limited(3600));
-    await expect(ask()).rejects.toMatchObject({ status: 429 });
+    await expect(ask()).rejects.toMatchObject({ status: 429, message: expect.stringMatching(/about 60 more minutes/) });
   });
 
   it("does not try other models on a bad request", async () => {

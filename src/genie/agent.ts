@@ -156,7 +156,10 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
     }
   } catch (err) {
     if (!(err instanceof LlmError)) throw err;
-    const text = `I could not reach the language model just now (${err.message}). Nothing was ordered, please try again.`;
+    const text =
+      err.status === 429
+        ? `${err.message}. Nothing was ordered, please try again then.`
+        : `I could not reach the language model just now (${err.message}). Nothing was ordered, please try again.`;
     emit({ type: "error", message: text });
     // if no tool ran, nothing happened: keep the failed attempt out of the history
     if (toolCalls === 0) fresh.length = 0;

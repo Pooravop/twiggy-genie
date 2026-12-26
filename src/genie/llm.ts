@@ -162,10 +162,13 @@ export async function streamChat(opts: {
       rest(model, res);
     }
     const soonest = Math.min(...models.map((m) => restingUntil.get(m) ?? 0));
-    if (soonest > giveUpAt) break;
+    if (soonest > giveUpAt) {
+      // on the free plan this can be minutes, so say how long
+      const minutes = Math.ceil((soonest - Date.now()) / 60_000);
+      throw new LlmError(`The free model limit is used up, so it is rate limited for about ${minutes} more minute${minutes === 1 ? "" : "s"}`, 429);
+    }
     await new Promise((r) => setTimeout(r, Math.max(soonest - Date.now(), 0) + 200));
   }
-  throw new LlmError("The model is rate limited right now.", 429);
 }
 
 async function readStream(body: ReadableStream, onText: (delta: string) => void) {
