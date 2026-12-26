@@ -5,7 +5,7 @@ import { createTwiggyServer } from "@/mcp/tools";
 import { type ChatMessage, LlmError, streamChat, type ToolDef, type Usage } from "./llm";
 import { factsFromHistory, loadHistory, saveMessages, type Stored, summarize, toModelMessages } from "./history";
 import { compactResult, smallerSearch } from "./compact";
-import { asksToPlaceOrder, checkCall, toolsToOffer } from "./policy";
+import { asksToPlaceOrder, checkCall, namesNoFood, toolsToOffer } from "./policy";
 import { systemPrompt } from "./prompt";
 import { describeUsual, usualDishes } from "./usual";
 
@@ -58,6 +58,8 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
   const facts = factsFromHistory(history, userText);
   const usual = describeUsual(await usualDishes(user.id));
   const { client, defs } = await connectTools(user);
+  const lastReply = history.findLast((m) => m.role === "assistant" && m.content && !m.tool_calls?.length);
+  const mustAsk = namesNoFood(userText) && !lastReply?.content?.includes("?");
 
   const fresh: Stored[] = [{ role: "user", content: userText }];
   const usage: Record<string, Usage> = {};
@@ -67,7 +69,7 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
 
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
-      const offered = new Set(toolsToOffer(defs.map((d) => d.function.name), facts));
+      const offered = new Set(step === 0 && mustAsk ? [] : toolsToOffer(defs.map((d) => d.function.name), facts));
       const messages: ChatMessage[] = [
         { role: "system", content: systemPrompt(user, usual) },
         ...toModelMessages([...history, ...fresh]),
@@ -77,6 +79,9 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
           role: "system",
           content: `The user said yes to the preview (${facts.previewFromEarlierTurn}). Call place_order now.`,
         });
+      }
+      if (step === 0 && mustAsk) {
+        messages.push({ role: "system", content: "The user named no food. Ask one short question about what they feel like (you can offer their usual)." });
       }
       if (nudged) messages.push({ role: "system", content: "Your last reply was empty. Answer the user now." });
       if (sentBackAt >= 0 && step === sentBackAt + 1) {

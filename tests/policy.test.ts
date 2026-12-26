@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksToPlaceOrder, checkCall, isYes, type TurnFacts, toolsToOffer } from "@/genie/policy";
+import { asksToPlaceOrder, checkCall, isYes, namesNoFood, type TurnFacts, toolsToOffer } from "@/genie/policy";
 
 const ALL = ["search_restaurants", "add_to_cart", "preview_order", "place_order", "cancel_order"];
 
@@ -105,6 +105,20 @@ describe("asksToPlaceOrder", () => {
   it("leaves clarifying questions alone", () => {
     for (const t of ["What would you like to order?", "Veg or non-veg?", "Which restaurant do you want to order from?", "I will place it once you confirm."]) {
       expect(asksToPlaceOrder(t), t).toBe(false);
+    }
+  });
+});
+
+describe("namesNoFood", () => {
+  it("spots a request with no food in it", () => {
+    for (const t of ["something nice", "I'm hungry", "order food", "get me something good please", "kuch accha khana chahiye", "hi"]) {
+      expect(namesNoFood(t), t).toBe(true);
+    }
+  });
+
+  it("leaves anything with a dish, craving or edit alone", () => {
+    for (const t of ["something spicy", "a light jain lunch", "dosa", "make it two", "order my usual", "chicken biryani for two", ""]) {
+      expect(namesNoFood(t), t).toBe(false);
     }
   });
 });

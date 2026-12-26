@@ -183,6 +183,21 @@ describe("genie turn", () => {
     expect(model.mock.calls[2][0].messages.some((m) => m.role === "system" && /no preview/.test(m.content))).toBe(false);
   });
 
+  it("gives no tools for a request with no food in it, so the model has to ask", async () => {
+    const user = await newUser();
+    model.mockResolvedValueOnce(say("Sure! Something spicy, light, or a sweet treat?"));
+    const events = await turn(user, "something nice");
+    expect(toolRows(events)).toEqual([]);
+    expect(model.mock.calls[0][0].tools).toEqual([]);
+
+    // the answer to that question is not asked about again
+    model
+      .mockResolvedValueOnce(tools(call("search_restaurants", {})))
+      .mockResolvedValueOnce(say("Picked a dosa for you."));
+    await turn(user, "anything please");
+    expect(model.mock.calls[1][0].tools.length).toBeGreaterThan(0);
+  });
+
   it("stores the turn so the page can show it again", async () => {
     const user = await newUser();
     model.mockResolvedValueOnce(tools(call("view_cart"))).mockResolvedValueOnce(say("Your cart is empty."));

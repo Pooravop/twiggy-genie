@@ -12,6 +12,9 @@
 //   asking for a yes
 //                   only with a real preview behind it. A reply that asks
 //                   "shall I place it?" with no preview_order gets sent back.
+//   no food named   a message with no food in it, that isn't an answer to
+//                   Genie's question, gets no tools on the first step, so
+//                   Genie has to ask instead of picking something.
 //   cancel_order    only if the latest message asks to cancel.
 //   replace_cart    only if the user agreed or asked to clear the cart.
 
@@ -43,6 +46,20 @@ const ASKS_TO_PLACE =
 
 export function asksToPlaceOrder(text: string) {
   return text.includes("?") && ASKS_TO_PLACE.test(normalize(text));
+}
+
+// Words that carry no food in them. A message made only of these ("something
+// nice", "I'm hungry", "order food", "kuch accha khana") can't be acted on.
+const NO_FOOD_WORDS = new Set([
+  "i", "i'm", "im", "i'd", "me", "my", "am", "a", "an", "the", "to", "for", "so", "very", "really", "just",
+  "some", "something", "anything", "food", "order", "get", "want", "would", "like", "please", "can", "you",
+  "eat", "hungry", "nice", "good", "tasty", "hi", "hey", "hello",
+  "kuch", "khana", "chahiye", "mujhe", "bhook", "bhookh", "lagi", "hai", "accha", "acha", "achha", "yaar",
+]);
+
+export function namesNoFood(text: string) {
+  const words = normalize(text).split(" ").filter(Boolean);
+  return words.length > 0 && words.every((w) => NO_FOOD_WORDS.has(w));
 }
 
 export function asksToCancel(text: string) {
