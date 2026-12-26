@@ -6,6 +6,7 @@
 //   npx tsx evals/run.ts http://localhost:3000 1-25
 //   npx tsx evals/run.ts https://<live url> 1,4,6
 //   npx tsx evals/run.ts http://localhost:3000 all evals/hinglish.json
+//   npx tsx evals/run.ts merge evals/results/a.json evals/results/b.json
 import fs from "node:fs";
 import path from "node:path";
 
@@ -275,7 +276,22 @@ function summarise(results: Result[]) {
   };
 }
 
+// When the quota cuts a run short, the rest is run later and the files are
+// joined. A later file's result replaces an earlier one with the same id.
+function merge(files: string[]) {
+  const runs = files.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+  const byId = new Map<number, Result>();
+  for (const run of runs) for (const r of run.results as Result[]) byId.set(r.id, r);
+  const results = [...byId.values()].sort((a, b) => a.id - b.id);
+  const out = files[0].replace(/\.json$/, "-merged.json");
+  const merged = { ...runs[0], merged_from: files.map((f) => path.basename(f)), summary: summarise(results), results };
+  fs.writeFileSync(out, JSON.stringify(merged, null, 2));
+  console.log(JSON.stringify(merged.summary, null, 2));
+  console.log(`saved ${path.relative(root, out)}`);
+}
+
 async function main() {
+  if (process.argv[2] === "merge") return merge(process.argv.slice(3));
   const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "");
   const file = process.argv[4] ?? "data/intents.json";
   const intents: Intent[] = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
