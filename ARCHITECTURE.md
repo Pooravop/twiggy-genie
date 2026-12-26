@@ -88,7 +88,7 @@ sequenceDiagram
 
   C->>T: preview_order()
   T->>G: recheck every item
-  T->>D: insert confirmation (cart hash, total, 5 min expiry)
+  T->>D: insert confirmation (cart hash, total, 3 min expiry)
   T-->>C: confirmation_id, total, address from profile
 
   Note over C: the user says yes

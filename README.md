@@ -92,7 +92,7 @@ Or run `npx tsx scripts/mcp-smoke.ts <base url>`, which gets a token and walks t
 | `get_menu` | All dishes of one restaurant with price, diet, allergens and ETA |
 | `add_to_cart` | Add a dish, or set its quantity with `mode: "set"` (0 removes it). One restaurant per cart |
 | `view_cart` | Current cart, item total and ETA |
-| `preview_order` | Prices the cart and returns a `confirmation_id` that is valid for 5 minutes |
+| `preview_order` | Prices the cart and returns a `confirmation_id` that is valid for 3 minutes |
 | `place_order` | Needs that `confirmation_id`. Totals above Rs 2000 also need `confirm_high_total: true` |
 | `track_order` | Status of an order, or the latest one |
 | `cancel_order` | Cancel before the kitchen starts cooking |

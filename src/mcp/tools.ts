@@ -5,7 +5,7 @@ import { addToCart, getCart } from "@/commerce/cart";
 import { getMenu, searchRestaurants } from "@/commerce/catalogue";
 import { deliverToUser } from "@/commerce/deliver-to";
 import { CommerceError } from "@/commerce/errors";
-import { cancelOrder, placeOrder, previewOrder, trackOrder } from "@/commerce/orders";
+import { CONFIRMATION_TTL_MINUTES, cancelOrder, placeOrder, previewOrder, trackOrder } from "@/commerce/orders";
 import { logToolCall } from "./log";
 import { CartOutput, MenuOutput, OrderOutput, PreviewOutput, SearchOutput } from "./schemas";
 
@@ -150,7 +150,7 @@ export function createTwiggyServer(user: User) {
     {
       title: "Preview order",
       description:
-        "Price up the cart and get a confirmation_id (valid 5 minutes). Show the preview to the user " +
+        `Price up the cart and get a confirmation_id (valid ${CONFIRMATION_TTL_MINUTES} minutes). Show the preview to the user ` +
         "and wait for an explicit yes. place_order will not work without this id, and any cart change makes it invalid.",
       inputSchema: {},
       outputSchema: PreviewOutput,
