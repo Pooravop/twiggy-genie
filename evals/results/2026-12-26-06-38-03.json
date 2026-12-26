@@ -1,0 +1,52 @@
+{
+  "base": "http://localhost:3100",
+  "file": "data/intents.json",
+  "ran_at": "2026-12-26T06:38:03.080Z",
+  "summary": {
+    "intents": 1,
+    "task_success": 1,
+    "constraint_violations": 0,
+    "avg_tool_calls_per_intent": 0,
+    "turns": 1,
+    "avg_turn_ms": 90933,
+    "median_turn_ms": 90933,
+    "rate_limit_retries": 0,
+    "tokens_by_model": {
+      "openai/gpt-oss-20b": {
+        "prompt_tokens": 1123,
+        "completion_tokens": 30
+      }
+    },
+    "cost_usd_total": 0.0002,
+    "cost_usd_per_intent": 0.0002
+  },
+  "results": [
+    {
+      "id": 4,
+      "text": "something nice",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "success": true,
+      "why": "asked a question",
+      "violations": [],
+      "tool_calls": 0,
+      "turns": [
+        {
+          "user": "something nice",
+          "reply": "What kind of cuisine or dish are you in the mood for?",
+          "tools": [],
+          "ms": 90933,
+          "usage": {
+            "openai/gpt-oss-20b": {
+              "prompt_tokens": 1123,
+              "completion_tokens": 30
+            }
+          },
+          "retries": 0
+        }
+      ],
+      "cost_usd": 0.00020171000000000005
+    }
+  ]
+}
