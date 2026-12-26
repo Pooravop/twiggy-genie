@@ -44,11 +44,13 @@ describe("preview_order", () => {
   });
 
   it("gives the confirmation id 3 minutes", async () => {
+    const user = await userWithCart();
     const before = Date.now();
-    const preview = await previewOrder(await userWithCart());
-    const minutes = (new Date(preview.expires_at).getTime() - before) / 60_000;
-    expect(minutes).toBeGreaterThan(2.9);
-    expect(minutes).toBeLessThanOrEqual(3.01);
+    const preview = await previewOrder(user);
+    const after = Date.now();
+    const expires = new Date(preview.expires_at).getTime();
+    expect(expires).toBeGreaterThanOrEqual(before + 3 * 60_000);
+    expect(expires).toBeLessThanOrEqual(after + 3 * 60_000);
   });
 });
 
