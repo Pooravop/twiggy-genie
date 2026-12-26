@@ -134,6 +134,7 @@ ETA is `slowest prep time in the cart + ceil(distance / 20 km/h)`, with distance
 | Genie: place_order only in a later turn than the preview, after a clear yes | `src/genie/policy.ts` | `toolsToOffer`, `checkCall`, `isYes` |
 | Genie: one place_order per message, so the ₹2000 second yes is a new message | `src/genie/policy.ts`, `src/genie/history.ts` | `checkCall`, `factsFromHistory` |
 | Genie: never asks for a yes without a real preview behind it | `src/genie/policy.ts`, `src/genie/agent.ts` | `asksToPlaceOrder`, `runGenieTurn` |
+| Genie: asks first when the message names no food | `src/genie/policy.ts`, `src/genie/agent.ts` | `namesNoFood`, `runGenieTurn` |
 | Genie: places the preview the user saw, whatever id the model sends | `src/genie/policy.ts` | `checkCall` |
 | Genie: cancel only when asked, cart replace only when agreed | `src/genie/policy.ts` | `checkCall`, `asksToCancel`, `allowsCartReplace` |
 | Genie: no restaurant text in the system prompt | `src/genie/prompt.ts` | `systemPrompt` |
@@ -171,6 +172,7 @@ This is the rule Genie follows. The prompt states it and the tools and `policy.t
 
 - Read tools (search, menu, view cart, track) never need permission. If the message names a dish, a cuisine, a restaurant or a craving, Genie searches straight away.
 - Genie asks exactly one short question only when it can't pick sensibly: nothing about food at all, a restaurant or dish that doesn't exist, or two very different options that fit equally. After one answer it picks a sensible option. It never asks twice in a row.
+- Nothing about food at all is also checked in code: if every word of the message is a filler word ("something nice", "I'm hungry", "kuch accha khana") and it isn't an answer to Genie's own question, the first model step gets no tools, so it can only ask (`namesNoFood` in `policy.ts`). The prompt alone wasn't enough, models kept picking a random dish in the eval.
 - add_to_cart: act when the user named or picked a dish. Swapping or changing quantities counts as picking.
 - preview_order: always before an order, and again after any change to the cart. Genie shows items, total, delivery time and address, asks, and stops.
 - place_order: only in a later message than the preview, only after Genie's reply showing that preview reached the user, only when that message is a clear yes (short, starts with yes or ok or haan, nothing like "but" or "wait" or "change" in it), and only once per message. Enforced in code: the tool isn't even offered otherwise.
@@ -195,6 +197,8 @@ Found by the eval script (`evals/run.ts`):
 - Most turns that ended without an order were searches that found nothing: the model asked for `cuisine: "Indian"` when only North Indian and South Indian exist, or put words like "light" and "jain food" in the query. Search now matches cuisines by word, reads diet words as the veg filter, ignores words no dish name has, and an empty result lists the cuisines in the city (`searchRestaurants`).
 - gpt-oss-120b was limited for one second, qwen took over and answered "I picked 5 Pav Bhaji, Rs 570, should I place it?" without calling a single tool. Two fixes: short waits are waited out on the better model, and a request for a yes with no preview behind it is sent back.
 - For 10 biryanis (Rs 2280) the model asked for the second yes on its own instead of calling `place_order`. The code only counted the tool's refusal, so the user would have had to say yes three times. Now either way counts.
+- "something nice" was acted on in two runs out of three, even with the prompt giving it as an example of when to ask. The first step now gets no tools for a message like that.
+- For 10 paneer biryanis in Pune, where there is none, the model picked a different dish and quietly made it one instead of ten. The prompt now says to keep the quantity when swapping.
 
 ## Trade-offs
 
