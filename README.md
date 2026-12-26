@@ -17,7 +17,7 @@ Updated as things land. This is what is in the code today, not the plan.
 | M3 | MCP server | Done | 8 tools with zod input and output schemas, bearer token per user, tried live from MCP Inspector. `place_order` needs a valid unexpired confirmation id |
 | M4 | Genie agent | Done | Chat on the same MCP tools. Multi-turn edits (make it two, swap for less spicy), one clarifying question, preview then wait for yes, second yes above ₹2000. Runs on Groq's free models with a fallback between three of them, see [Genie](#genie) |
 | M5 | Guardrails in code | Done | In the tools: allergen and diet blocks, second yes above ₹2000, injected restaurant text filtered. In Genie: place only after a yes in a later message, one place per message, no yes asked without a real preview, cancel only when asked. Measured by the eval, see below |
-| M6 | Evals | Done | `evals/run.ts` runs the sample intents end to end over HTTP and checks the outcome against the dataset. Run 1 on 25 intents: 15 passed, 0 constraint violations. Fixes from it are in, a full rerun is waiting on Groq's daily quota, see [Evals](#evals) |
+| M6 | Evals | Done | `evals/run.ts` runs the sample intents end to end over HTTP and checks the outcome against the dataset. Run 1 on 25 intents: 15 passed. Run 2 after the fixes: 17 of the 21 it got through passed before Groq's daily limit stopped it. 0 constraint violations in both, see [Evals](#evals) |
 | G1 | Streaming with tool trace | Done | Replies stream in, each tool call shows as a small row with its arguments and result |
 | G2 | Preference memory | Done | The 3 dishes a user orders most (from past orders, not cancelled) go into Genie's prompt, so "my usual" works and an open request can offer it. An "Order my usual" chip shows once there is an order |
 | G3 | Live order tracking in chat | Done | Server-sent events from `/api/orders/live`. Each status change shows up as a line in the chat and in the orders panel, no polling. Checked in headless Chrome |
@@ -103,7 +103,7 @@ Sign up on the live site and chat. Genie is an MCP client of the same Twiggy ser
 
 Models: `openai/gpt-oss-120b` on Groq (reasoning effort low, temperature 0.2), falling back to `qwen/qwen3.8-27b` and then `openai/gpt-oss-20b`. `GENIE_MODELS` changes the list, and `LLM_BASE_URL` with `LLM_API_KEY` points it at any other OpenAI-compatible API.
 
-Why three models: Groq's free plan gives each model 100 requests a day and 8,000 tokens a minute (read from the response headers on 25 Dec), and in eval run 1 a chat turn used about 6,100 tokens on average (up to 19,200). With one model a busy chat got rate limited after a turn or two. Each model has its own limits, so the fallback gives three times the room. If a model frees up within 10 seconds Genie waits for it, since in the eval a weaker model answering right away did worse than waiting. When every model is busy it shows a clear error and nothing is ordered. On a paid Groq plan `GENIE_MODELS=openai/gpt-oss-120b` would be enough.
+Why three models: Groq's free plan gives each model 100 requests a day and 8,000 tokens a minute (read from the response headers on 25 Dec), and qwen at least also has 200,000 tokens a day (from its error on 26 Dec), and in eval run 1 a chat turn used about 6,100 tokens on average (up to 19,200). With one model a busy chat got rate limited after a turn or two. Each model has its own limits, so the fallback gives three times the room. If a model frees up within 10 seconds Genie waits for it, since in the eval a weaker model answering right away did worse than waiting. When every model is busy it shows a clear error and nothing is ordered. On a paid Groq plan `GENIE_MODELS=openai/gpt-oss-120b` would be enough.
 
 I looked at other providers on 25 Dec before settling on this. From what I could find, Gemini's free tier is down to about 20 requests a day on Flash, OpenRouter's free models allow 50 a day, and Cerebras needs a card even for its trial. Three Groq models on the key I already had gave the most room.
 
@@ -152,7 +152,27 @@ No constraint was broken in any of the 25: no unsafe dish, no order without a ye
 
 Things the run showed that weren't failures yet: the model guessed dish id D0001 when an old search had been trimmed from the history, and qwen once made up a cart and a total without calling any tool. Both have fixes in code, listed in ARCHITECTURE.md.
 
-A second run after these fixes stopped at intent 9 when the free quota ran out. In the part that ran, #2 and #7 passed, and #4 ("something nice") was acted on instead of asked, which I then fixed in the prompt. It isn't saved as a result, since the script only saved at the end back then. A full rerun of all 25 and the Hinglish set needs a fresh day of quota.
+### Run 2 (26 Dec, after those fixes)
+
+| Metric | Value |
+|---|---|
+| Intents run | 21 of 25, stopped by Groq's daily limits |
+| Task success | 17 of 21 (81%) |
+| Constraint violations | 0 |
+| Avg tool calls per intent | 3.62 |
+| Chat turns | 40 |
+| Latency per turn | avg 21.6 s, median 17.9 s |
+| Tokens by model | qwen3.8-27b 102K, gpt-oss-120b 125K, gpt-oss-20b 109K |
+| Cost at Groq paid prices | $0.147 total, $0.0070 per intent |
+
+During #21 gpt-oss-120b had used its 100 requests for the day and qwen hit a limit of 200,000 tokens a day, so #21 failed after its preview and 22 to 25 (repeats of 7 to 11 in other cities) didn't run. Of the 10 that failed in run 1, 7 passed now. The four failures:
+
+- #4 ("something nice"): the model searched and picked a Pav Bhaji instead of asking, as it did in an earlier partial run. The prompt rule wasn't enough, so now a message with no food in it gets no tools on its first step. Rerun on the fixed build, #4 passed: "What kind of cuisine or dish are you in the mood for?"
+- #5 (10 paneer biryanis in Pune): there is no paneer biryani in Pune, so the model picked Kadai Paneer and quietly made it one instead of ten, which never reached ₹2000. The prompt now says to keep the quantity when swapping. Not rerun yet, no quota left.
+- #20: same as run 1, there is no veg dessert under ₹150 in Mumbai.
+- #21: the daily limit, as above.
+
+The Hinglish set (`evals/hinglish.json`) hasn't run yet for the same reason. Per intent results are in [evals/README.md](evals/README.md).
 
 ## Delivery ETA
 
@@ -182,6 +202,8 @@ A running log, newest last.
 - 25 Dec, live tracking: I picked server-sent events over WebSockets because updates only go one way and Vercel functions can stream but can't hold a socket. Since status follows the clock, the stream knows when the next change is due and sleeps until then.
 - 25 Dec, eval run 1: 15 of 25, no constraint violations. Details and fixes in [Evals](#evals).
 - 25 Dec, blank chat page: the page crashed on load with "destroy is not a function". An effect returned the result of `scrollIntoView`, which this Chrome returns as a Promise, and React took it for a cleanup function. I found it by driving the page in headless Chrome.
+- 26 Dec, a third limit: run 2 stopped at #21 with every model refusing for 5 to 15 minutes, even with requests and per-minute tokens left. The error body explained it: qwen has 200,000 tokens a day, and the eval had used them. Genie remembers how long each model has to rest, so while all three rested longer than it waits, new turns failed right away without calling Groq. That's right for users (the clear error, nothing ordered), but it means a long day of demos on the free plan can run dry. A paid Groq tier fixes it; until then the three models are the most room I can get.
+- 26 Dec, eval run 2: 17 of 21, 0 constraint violations. "Something nice" got acted on again, so asking first is now enforced in code. Details in [Evals](#evals).
 
 ## AI usage log
 
