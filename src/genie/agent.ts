@@ -81,7 +81,8 @@ export async function runGenieTurn(user: User, userText: string, emit: (e: Genie
         });
       }
       if (step === 0 && mustAsk) {
-        messages.push({ role: "system", content: "The user named no food. Ask one short question about what they feel like (you can offer their usual)." });
+        const offer = usual === "none yet" ? "They have no past orders." : "You can offer their usual.";
+        messages.push({ role: "system", content: `The user named no food. Ask one short question about what they feel like. ${offer}` });
       }
       if (nudged) messages.push({ role: "system", content: "Your last reply was empty. Answer the user now." });
       if (sentBackAt >= 0 && step === sentBackAt + 1) {
