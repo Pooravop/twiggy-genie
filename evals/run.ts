@@ -298,7 +298,7 @@ async function main() {
   const spec = process.argv[3] ?? "1-25";
   const ids = spec === "all" ? intents.map((i) => i.id) : pickIds(spec);
   const ranAt = new Date().toISOString();
-  const out = path.join(root, "evals/results", `${ranAt.slice(0, 16).replace(/[:T]/g, "-")}.json`);
+  const out = path.join(root, "evals/results", `${ranAt.slice(0, 19).replace(/[:T]/g, "-")}.json`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   // written after every intent, so a run cut short still leaves its transcripts
   const save = (results: Result[]) =>
